@@ -1,5 +1,8 @@
-/* 앨범 스캐너 서비스 워커 — 앱 껍데기와 라이브러리를 캐시해 오프라인에서도 실행 */
-const CACHE = 'album-scanner-v6';
+/* 앨범 스캐너 서비스 워커 — 앱 껍데기와 라이브러리를 캐시해 오프라인에서도 실행
+ *  · 평소에는 네트워크를 먼저 보고(새로 배포한 버전이 바로 반영되게),
+ *    네트워크가 없을 때만 캐시로 응답한다.
+ */
+const CACHE = 'album-scanner-v7';
 const SHELL = [
   './',
   'index.html',
@@ -37,13 +40,13 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const cached = await cache.match(req, { ignoreSearch: true });
-    if (cached) return cached;
     try {
       const res = await fetch(req);
       if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
       return res;
     } catch (err) {
+      const cached = await cache.match(req, { ignoreSearch: true });
+      if (cached) return cached;
       if (req.mode === 'navigate') {
         const fallback = await cache.match('index.html');
         if (fallback) return fallback;
