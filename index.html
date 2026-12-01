@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>앨범 스캐너 · 40년 사진 앨범 정리</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="낡은 사진 앨범 페이지를 찍으면 사진을 낱장으로 분리해 앨범별 ZIP으로 저장합니다. 사진은 서버로 전송되지 않고 이 기기 안에서만 처리됩니다.">
+<meta name="description" content="낡은 사진 앨범 페이지를 찍으면 사진을 낱장으로 분리해 앨범별 ZIP으로 저장합니다. 폰에 이미 있는 사진은 자르기 없이 중복만 걸러 ZIP으로 묶습니다. 사진은 서버로 전송되지 않고 이 기기 안에서만 처리됩니다.">
 <meta name="theme-color" content="#faf6ef">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -31,7 +31,7 @@
   <nav class="steps" aria-label="진행 단계">
     <button class="step" data-goto="1"><b>1</b><span>사진 올리기</span></button>
     <span class="step-line" aria-hidden="true"></span>
-    <button class="step" data-goto="2"><b>2</b><span>분리·중복 확인</span></button>
+    <button class="step" data-goto="2"><b>2</b><span id="step2Label">분리·중복 확인</span></button>
     <span class="step-line" aria-hidden="true"></span>
     <button class="step" data-goto="3"><b>3</b><span>ZIP 저장</span></button>
   </nav>
@@ -41,17 +41,28 @@
 
   <!-- ① 사진 올리기 -->
   <section id="screen-1" class="screen is-active" aria-labelledby="h1">
+    <div class="mode-switch" role="tablist" aria-label="정리 모드">
+      <button class="mode-btn is-on" data-mode="album" role="tab" aria-selected="true" aria-controls="screen-1">
+        <span class="mode-ico" aria-hidden="true">📷</span>
+        <span class="mode-txt"><b>실물 앨범 스캔</b><small>앨범 페이지 → 낱장</small></span>
+      </button>
+      <button class="mode-btn" data-mode="phone" role="tab" aria-selected="false" aria-controls="screen-1">
+        <span class="mode-ico" aria-hidden="true">📱</span>
+        <span class="mode-txt"><b>폰 사진 정리</b><small>폰 사진 → 중복 정리</small></span>
+      </button>
+    </div>
+
     <p class="ios-hint" id="iosHint" hidden>
       아이폰은 사파리의 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>를 누르면 앱처럼 열려요.
     </p>
     <div class="hero">
-      <h2 id="h1">앨범 한 장을 찍으면<br>사진을 <em>낱장으로</em> 나눠 드려요</h2>
-      <p class="hero-sub">한 페이지에 붙은 사진 1~4장을 자동으로 찾아 반듯하게 자르고, 중복은 걸러 냅니다.</p>
+      <h2 id="h1"><span id="heroTitle">앨범 한 장을 찍으면<br>사진을 <em>낱장으로</em> 나눠 드려요</span></h2>
+      <p class="hero-sub" id="heroSub">한 페이지에 붙은 사진 1~4장을 자동으로 찾아 반듯하게 자르고, 중복은 걸러 냅니다.</p>
     </div>
 
     <div class="card">
       <label class="field">
-        <span class="field-label">앨범 이름</span>
+        <span class="field-label" id="albumLabel">앨범 이름</span>
         <input id="albumName" type="text" inputmode="text" autocomplete="off" placeholder="앨범_01_1986" maxlength="40">
         <span class="field-hint">저장 폴더 이름이 됩니다. 나중에 바꿔도 괜찮아요.</span>
       </label>
@@ -64,7 +75,7 @@
       </button>
       <button id="btnLibrary" class="capture-btn">
         <span class="capture-ico" aria-hidden="true">🖼️</span>
-        <span class="capture-txt"><b>사진첩에서 고르기</b><small>여러 장 한 번에</small></span>
+        <span class="capture-txt"><b id="libTitle">사진첩에서 고르기</b><small id="libSub">여러 장 한 번에</small></span>
       </button>
     </div>
 
@@ -72,11 +83,11 @@
       <summary>옵션 <span class="settings-state" id="settingsState"></span></summary>
       <div class="settings-body">
         <label class="switch-row">
-          <span><b>빛 반사(눈부심) 완화</b><small>비닐·실내등 때문에 하얗게 뜬 부분을 눌러 줍니다</small></span>
+          <span><b>빛 반사(눈부심) 완화</b><small id="glareHint">비닐·실내등 때문에 하얗게 뜬 부분을 눌러 줍니다</small></span>
           <input type="checkbox" id="optGlare" checked>
         </label>
         <label class="switch-row">
-          <span><b>낡은 사진 색 보정</b><small>누런 톤·저대비를 자연스럽게 살립니다</small></span>
+          <span><b>낡은 사진 색 보정</b><small id="enhanceHint">누런 톤·저대비를 자연스럽게 살립니다</small></span>
           <input type="checkbox" id="optEnhance" checked>
         </label>
         <label class="switch-row">
@@ -87,7 +98,7 @@
           <span><b>이전에 스캔한 앨범과도 비교</b><small>이미 정리한 앨범의 사진과 겹치면 알려 드려요</small></span>
           <input type="checkbox" id="optHistory" checked>
         </label>
-        <div class="switch-row">
+        <div class="switch-row" id="sensitivityRow">
           <span><b>자동 분리 감도</b><small>사진을 못 찾으면 '민감하게'로 바꿔 보세요</small></span>
           <select id="optSensitivity" aria-label="자동 분리 감도">
             <option value="normal">보통</option>
@@ -100,14 +111,15 @@
 
     <section class="pages-section" id="pagesSection" hidden>
       <div class="section-head">
-        <h3>올린 페이지 <span id="pageCount" class="count">0</span></h3>
+        <h3><span id="pagesTitle">올린 페이지</span> <span id="pageCount" class="count">0</span></h3>
         <button id="clearAll" class="link-btn danger">전부 지우기</button>
       </div>
       <p class="section-hint" id="pagesHint"></p>
       <div id="pageList" class="page-list"></div>
     </section>
 
-    <p class="notice">
+    <p class="quality-note" id="qualityNote">📐 사진은 원본 해상도 그대로, JPEG 95% 고화질로 저장돼요.</p>
+    <p class="notice" id="noticeText">
       사진은 브라우저 안에서만 처리되고 어디에도 업로드되지 않아요. 탭을 닫으면 작업 중인 목록이 사라지니, 한 앨범씩 ZIP으로 저장해 주세요.
     </p>
   </section>
@@ -152,7 +164,7 @@
 
       <div class="look-grid" id="lookGrid" role="radiogroup" aria-label="카메라·필름 룩 6종"></div>
       <p class="look-note" id="lookNote"></p>
-      <p class="look-tip">'색 보정' 옵션을 켜 두면 원본 그대로에도 옛 사진 색 복원이 함께 들어갑니다.</p>
+      <p class="look-tip" id="lookTip">'색 보정' 옵션을 켜 두면 원본 그대로에도 옛 사진 색 복원이 함께 들어갑니다.</p>
     </section>
 
     <div class="card summary-card">
@@ -161,6 +173,7 @@
       <div class="summary-row"><span>빼둔 사진</span><b id="sumExcluded">0장</b></div>
       <div class="summary-row"><span>중복 의심</span><b id="sumDup">0장</b></div>
       <div class="summary-row"><span>적용 룩</span><b id="sumLook">원본 그대로</b></div>
+      <div class="summary-row"><span>저장 화질</span><b id="sumQuality">—</b></div>
       <div class="summary-row"><span>예상 용량</span><b id="sumSize">—</b></div>
     </div>
 

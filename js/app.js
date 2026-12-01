@@ -9,28 +9,42 @@ import { hashCanvas, hashDistance, sigCorrelation } from './hash.js';
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
-const MAX_UPLOAD_SIDE = 3000;   // 페이지 원본 최대 변
-const MAX_PHOTO_SIDE = 2400;    // 낱장 최대 변
+const MAX_PAGE_SIDE = 3600;    // 앨범 페이지 원본 최대 변 (넘는 사진만 줄임)
+const MAX_CROP_SIDE = 3200;    // 낱장(크롭) 최대 변
+const MAX_PHOTO_SIDE = 3200;   // 저장할 사진 최대 변 — 이보다 작으면 그대로 둔다
+const MAX_PHONE_SIDE = 4096;   // ‘폰 사진 정리’에서 받는 원본 최대 변 (아이폰 12MP는 그대로)
+const JPEG_Q = 0.95;           // 저장 JPEG 품질 (0.9 → 0.95)
 const THUMB_SIDE = 400;
 const DUP_PHASH = 12;           // 64비트 중 다른 비트 수
 const DUP_DHASH = 8;
 
-const LS_SETTINGS = 'albumscanner.settings.v1';
+const LS_SETTINGS = 'albumscanner.settings.v2';
+const LS_SETTINGS_V1 = 'albumscanner.settings.v1';
 const LS_HISTORY = 'albumscanner.history.v1';
 const LS_ALBUM = 'albumscanner.album.v1';
 
+/* 모드별 기본값 — 실물 앨범은 빛반사·색 보정을 켜고,
+ * 폰 사진은 이미 디지털이라 둘 다 꺼서 원본 픽셀을 그대로 둔다. */
+const MODE_DEFAULTS = {
+  album: { enhance: true, glare: true, dedupe: true, history: true, sensitivity: 'normal', look: 'original' },
+  phone: { enhance: false, glare: false, dedupe: true, history: true, sensitivity: 'normal', look: 'original' },
+};
+
 const state = {
+  mode: 'album',              // 'album'(실물 앨범 스캔) | 'phone'(폰 사진 정리)
   album: '앨범_01',
   screen: 1,
   pages: [],
   photos: [],
-  settings: { enhance: true, glare: true, dedupe: true, history: true, sensitivity: 'normal', look: 'original' },
+  settingsAll: { album: { ...MODE_DEFAULTS.album }, phone: { ...MODE_DEFAULTS.phone } },
+  settings: null,             // state.settingsAll[state.mode] 를 가리킴
   history: [],
   busy: false,
   lightboxId: null,
   showBefore: false,
   clearArmed: 0,
 };
+state.settings = state.settingsAll[state.mode];
 
 let lastZip = null;
 let toastTimer = 0;
@@ -71,7 +85,7 @@ function setProcessing(text, percent) {
 function hideProcessing() { $('#processing').classList.remove('show'); }
 
 /* ── 이미지 유틸 ───────────────────────────── */
-function canvasToBlob(canvas, type = 'image/jpeg', quality = 0.9) {
+function canvasToBlob(canvas, type = 'image/jpeg', quality = JPEG_Q) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('이미지를 저장하지 못했습니다'))), type, quality);
   });
@@ -95,7 +109,8 @@ function downscale(source, maxSide) {
   return makeThumb(source, maxSide);
 }
 
-async function decodeImage(file) {
+/** 파일 → 캔버스. maxSide 보다 큰 변만 줄이고, 원본 크기·축소율을 함께 돌려준다. */
+async function decodeImage(file, maxSide = MAX_PAGE_SIDE) {
   let bitmap = null;
   try {
     if (typeof createImageBitmap === 'function') {
@@ -115,7 +130,7 @@ async function decodeImage(file) {
   }
   const w0 = bitmap.width, h0 = bitmap.height;
   if (!w0 || !h0) throw new Error('사진 크기를 읽지 못했어요');
-  const k = Math.min(1, MAX_UPLOAD_SIDE / Math.max(w0, h0));
+  const k = Math.min(1, maxSide / Math.max(w0, h0));
   const c = document.createElement('canvas');
   c.width = Math.round(w0 * k);
   c.height = Math.round(h0 * k);
@@ -123,26 +138,60 @@ async function decodeImage(file) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, c.width, c.height);
   if (bitmap.close) bitmap.close();
-  return c;
+  return { canvas: c, srcW: w0, srcH: h0, scale: k };
 }
 
-/* ── 설정 저장/복원 ────────────────────────── */
+/* ── 설정 저장/복원 (모드별로 따로 기억) ──────── */
+function pickSettings(src) {
+  const out = {};
+  if (!src || typeof src !== 'object') return out;
+  ['enhance', 'glare', 'dedupe', 'history'].forEach((k) => {
+    if (typeof src[k] === 'boolean') out[k] = src[k];
+  });
+  if (['normal', 'sensitive', 'strict'].includes(src.sensitivity)) out.sensitivity = src.sensitivity;
+  if (typeof src.look === 'string') out.look = src.look;
+  return out;
+}
+
 function loadSettings() {
+  const base = { album: { ...MODE_DEFAULTS.album }, phone: { ...MODE_DEFAULTS.phone } };
+  let look = 'original';
   try {
-    const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
-    Object.assign(state.settings, s || {});
-    if (!LOOKS.some((l) => l.id === state.settings.look)) state.settings.look = 'original';
-    state.settings.glare = state.settings.glare !== false;
+    const stored = JSON.parse(localStorage.getItem(LS_SETTINGS) || 'null');
+    if (stored && stored.v === 2) {
+      Object.assign(base.album, pickSettings(stored.album));
+      Object.assign(base.phone, pickSettings(stored.phone));
+      if (typeof stored.look === 'string') look = stored.look;
+    } else {
+      // 모드 구분이 없던 v1 설정은 '실물 앨범 스캔' 설정으로 이어받는다
+      const old = JSON.parse(localStorage.getItem(LS_SETTINGS_V1) || 'null');
+      Object.assign(base.album, pickSettings(old));
+      if (old && typeof old.look === 'string') look = old.look;
+    }
     const album = localStorage.getItem(LS_ALBUM);
     if (album) state.album = album;
     const h = JSON.parse(localStorage.getItem(LS_HISTORY) || '[]');
     if (Array.isArray(h)) state.history = h.filter((e) => e && e.phash && e.dhash);
   } catch (e) { /* 저장소를 못 쓰면 기본값 */ }
+  if (!LOOKS.some((l) => l.id === look)) look = 'original';
+  base.album.look = look;
+  base.phone.look = look;
+  state.settingsAll = base;
+  state.settings = base[state.mode];
 }
 
 function saveSettings() {
   try {
-    localStorage.setItem(LS_SETTINGS, JSON.stringify(state.settings));
+    // 룩 선택은 두 모드가 함께 쓴다
+    const other = state.mode === 'album' ? 'phone' : 'album';
+    state.settingsAll[state.mode] = state.settings;
+    state.settingsAll[other].look = state.settings.look;
+    localStorage.setItem(LS_SETTINGS, JSON.stringify({
+      v: 2,
+      look: state.settings.look,
+      album: state.settingsAll.album,
+      phone: state.settingsAll.phone,
+    }));
     localStorage.setItem(LS_ALBUM, state.album);
   } catch (e) { /* 무시 */ }
 }
@@ -154,6 +203,12 @@ function saveHistory() {
 }
 
 /* ── 중복 판정 ─────────────────────────────── */
+function photoLabel(q, isHistory) {
+  const prefix = isHistory ? '이전 앨범 ' : '';
+  if (q.mode === 'phone') return `${prefix}${q.albumName} · ${q.pageNo}번 사진`;
+  return `${prefix}${q.albumName} · ${q.pageNo}페이지 ${q.idx}번`;
+}
+
 function recomputeDuplicates() {
   const pool = [];        // 이 앨범에서 먼저 처리된 사진
   const useDedupe = state.settings.dedupe;
@@ -162,7 +217,7 @@ function recomputeDuplicates() {
     p.dup = null;
     if (useDedupe) {
       let best = null;
-      const consider = (q, label) => {
+      const consider = (q, isHistory) => {
         const dist = hashDistance(p, q);
         const corr = sigCorrelation(p.sig, q.sig);
         const near =
@@ -173,11 +228,11 @@ function recomputeDuplicates() {
         const byP = 0.5 * (1 - dist.p / 64) + 0.5 * Math.max(0, corr);
         const byD = 1 - dist.d / 32;
         const score = Math.min(1, Math.max(byP, byD));
-        if (!best || score > best.score) best = { score, label };
+        if (!best || score > best.score) best = { score, label: photoLabel(q, isHistory) };
       };
-      for (const q of pool) consider(q, `${q.albumName} · ${q.pageNo}페이지 ${q.idx}번`);
+      for (const q of pool) consider(q, false);
       if (state.settings.history) {
-        for (const h of state.history) consider(h, `이전 앨범 ${h.albumName} · ${h.pageNo}페이지 ${h.idx}번`);
+        for (const h of state.history) consider(h, true);
       }
       if (best) {
         p.dup = { score: best.score, label: best.label };
@@ -189,15 +244,16 @@ function recomputeDuplicates() {
   }
 }
 
-/* ── 페이지 처리 ───────────────────────────── */
-async function makePhoto(cropCanvas, page, idx) {
-  const scaled = downscale(cropCanvas, MAX_PHOTO_SIDE);
+/* ── 페이지/사진 처리 ──────────────────────── */
+async function makePhoto(cropCanvas, page, idx, opts = {}) {
+  const maxSide = opts.maxSide || MAX_PHOTO_SIDE;
+  const scaled = downscale(cropCanvas, maxSide);
   const w = scaled.width, h = scaled.height;
   if (w < 24 || h < 24) return null;
 
   const hash = hashCanvas(scaled);
   const touching = !!(state.settings.glare || state.settings.enhance);
-  const origBlob = touching ? await canvasToBlob(scaled, 'image/jpeg', 0.9) : null;
+  const origBlob = touching ? await canvasToBlob(scaled, 'image/jpeg', JPEG_Q) : null;
 
   // ① 빛 반사(글레어) 완화 → ② 낡은 사진 색 복원 → 이 캔버스가 '기본 사진'이 된다.
   //    (룩은 ZIP을 만들 때 이 기본 사진 위에 입힌다)
@@ -205,11 +261,17 @@ async function makePhoto(cropCanvas, page, idx) {
   if (state.settings.glare) work = reduceGlare(work);
   if (state.settings.enhance) work = enhanceCanvas(work);
 
-  const blob = await canvasToBlob(work, 'image/jpeg', touching ? 0.92 : 0.9);
+  // 한 번도 손대지 않는 폰 사진은 원본 파일 바이트를 그대로 쓴다(재압축 0회).
+  // 그 밖의 경우엔 JPEG 95% 로 저장한다.
+  let blob;
+  let passthrough = false;
+  if (opts.passthrough) { blob = opts.passthrough; passthrough = true; }
+  else blob = await canvasToBlob(work, 'image/jpeg', JPEG_Q);
   const thumbBlob = await canvasToBlob(makeThumb(work), 'image/jpeg', 0.82);
 
   const photo = {
     id: uid(),
+    mode: state.mode,
     albumName: state.album,
     pageNo: page.no,
     idx,
@@ -223,6 +285,8 @@ async function makePhoto(cropCanvas, page, idx) {
     dhash: hash.dhash,
     sig: hash.sig,
     bytes: blob.size,
+    quality: passthrough ? 'original' : 'jpeg95',
+    sourceName: opts.sourceName || '',
     sel: true,
     userTouched: false,
     autoExcluded: false,
@@ -232,7 +296,7 @@ async function makePhoto(cropCanvas, page, idx) {
 }
 
 async function processFile(file, orderInfo) {
-  const canvas = await decodeImage(file);
+  const { canvas } = await decodeImage(file, MAX_PAGE_SIDE);
   const pageNo = state.pages.length + 1;
   const page = {
     id: uid(),
@@ -241,14 +305,17 @@ async function processFile(file, orderInfo) {
     thumbUrl: null,
     photos: [],
     fallback: false,
+    phone: false,
   };
   try {
     const analysis = await analyzePage(canvas, { sensitivity: state.settings.sensitivity });
     try {
-      page.thumbUrl = URL.createObjectURL(await canvasToBlob(makeThumb(canvas, 560), 'image/jpeg', 0.8));
+      page.thumbUrl = URL.createObjectURL(await canvasToBlob(makeThumb(canvas, 560), 'image/jpeg', 0.84));
       const quads = analysis.quads;
       if (!quads.length) page.fallback = true;
-      const crops = quads.length ? quads.map((q) => analysis.crop(q)) : [analysis.fullCrop()];
+      const crops = quads.length
+        ? quads.map((q) => analysis.crop(q, MAX_CROP_SIDE))
+        : [analysis.fullCrop(MAX_CROP_SIDE)];
       for (let i = 0; i < crops.length; i++) {
         const crop = crops[i];
         if (!crop) continue;
@@ -269,6 +336,35 @@ async function processFile(file, orderInfo) {
   return page.photos.length ? page : null;
 }
 
+/** '폰 사진 정리' — 이미 낱장인 사진을 자르기 없이 그대로 항목으로 등록한다. */
+async function processPhoneFile(file) {
+  const { canvas, scale } = await decodeImage(file, MAX_PHONE_SIDE);
+  const page = {
+    id: uid(),
+    no: state.pages.length + 1,
+    file,
+    thumbUrl: null,
+    photos: [],
+    fallback: false,
+    phone: true,
+  };
+  try {
+    const nativeJpeg = /^image\/jpe?g$/i.test(file.type || '') || /\.jpe?g$/i.test(file.name || '');
+    // 자를 것도 보정할 것도 없으면 원본 파일을 그대로 쓴다(해상도·화질 손실 0)
+    const keepBytes = nativeJpeg && scale === 1 && !state.settings.glare && !state.settings.enhance;
+    page.thumbUrl = URL.createObjectURL(await canvasToBlob(makeThumb(canvas, 560), 'image/jpeg', 0.84));
+    const photo = await makePhoto(canvas, page, 1, {
+      maxSide: MAX_PHONE_SIDE,
+      passthrough: keepBytes ? file : null,
+      sourceName: file.name || '',
+    });
+    if (photo) page.photos.push(photo);
+  } finally {
+    canvas.width = 0; canvas.height = 0;
+  }
+  return page.photos.length ? page : null;
+}
+
 async function handleFiles(fileList) {
   if (state.busy) return;
   const files = Array.from(fileList || []).filter(
@@ -276,15 +372,21 @@ async function handleFiles(fileList) {
   );
   if (!files.length) { toast('사진 파일이 아니에요'); return; }
 
+  const phone = state.mode === 'phone';
   state.busy = true;
   const failed = [];
-  showProcessing('페이지를 살펴보는 중…', 3, '사진은 이 기기 안에서만 처리돼요.');
+  showProcessing(phone ? '사진을 불러오는 중…' : '페이지를 살펴보는 중…', 3, '사진은 이 기기 안에서만 처리돼요.');
 
   for (let i = 0; i < files.length; i++) {
     const percent = (i / files.length) * 100;
-    setProcessing(`${i + 1}/${files.length} · 페이지를 살펴보는 중`, percent);
+    setProcessing(
+      `${i + 1}/${files.length} · ${phone ? '사진을 불러오는 중' : '페이지를 살펴보는 중'}`,
+      percent
+    );
     try {
-      const page = await processFile(files[i], { setProcessing, percent, total: files.length });
+      const page = phone
+        ? await processPhoneFile(files[i])
+        : await processFile(files[i], { setProcessing, percent, total: files.length });
       if (!page) { failed.push(files[i].name); continue; }
       state.pages.push(page);
       state.photos.push(...page.photos);
@@ -306,7 +408,12 @@ async function handleFiles(fileList) {
   if (failed.length) {
     toast(`${failed.length}장을 읽지 못했어요 (${failed.slice(0, 2).join(', ')})`, 3500);
   } else {
-    toast(`사진 ${found}장을 찾았어요${dup ? ` · 중복 의심 ${dup}장` : ''}`, 2600);
+    toast(
+      phone
+        ? `사진 ${found}장을 불러왔어요${dup ? ` · 중복 의심 ${dup}장` : ''}`
+        : `사진 ${found}장을 찾았어요${dup ? ` · 중복 의심 ${dup}장` : ''}`,
+      2600
+    );
   }
 }
 
@@ -328,12 +435,30 @@ function setScreen(n) {
 
 function updateSettingsState() {
   const bits = [];
-  bits.push(state.settings.glare ? '빛반사 완화' : '빛반사 끔');
-  bits.push(state.settings.enhance ? '색 보정' : '보정 없음');
-  bits.push(state.settings.dedupe ? '중복 검사' : '중복 검사 없음');
-  const label = { normal: '보통', sensitive: '민감', strict: '적게' }[state.settings.sensitivity] || '보통';
-  bits.push(`감도 ${label}`);
+  if (state.mode === 'phone') {
+    bits.push(state.settings.glare ? '빛반사 완화' : '원본 화질');
+    if (state.settings.enhance) bits.push('색 보정');
+    bits.push(state.settings.dedupe ? '중복 검사' : '중복 검사 없음');
+  } else {
+    bits.push(state.settings.glare ? '빛반사 완화' : '빛반사 끔');
+    bits.push(state.settings.enhance ? '색 보정' : '보정 없음');
+    bits.push(state.settings.dedupe ? '중복 검사' : '중복 검사 없음');
+    const label = { normal: '보통', sensitive: '민감', strict: '적게' }[state.settings.sensitivity] || '보통';
+    bits.push(`감도 ${label}`);
+  }
   $('#settingsState').textContent = bits.join(' · ');
+}
+
+const isPhoneMode = () => state.mode === 'phone';
+
+function pageTitle(page) {
+  return isPhoneMode() ? `${page.no}번 사진` : `${page.no}페이지`;
+}
+function photoAlt(p) {
+  return isPhoneMode() ? `${p.pageNo}번 사진` : `${p.pageNo}페이지 ${p.idx}번 사진`;
+}
+function photoKey(p) {
+  return isPhoneMode() ? `${p.pageNo}` : `${p.pageNo}-${p.idx}`;
 }
 
 function renderPages() {
@@ -341,19 +466,30 @@ function renderPages() {
   sec.hidden = state.pages.length === 0;
   $('#pageCount').textContent = state.pages.length;
   const photoCount = state.photos.length;
+  const dupCount = state.photos.filter((p) => p.dup).length;
   const fallbackPages = state.pages.filter((p) => p.fallback).length;
-  $('#pagesHint').textContent = `페이지 ${state.pages.length}장 → 사진 ${photoCount}장` +
-    (fallbackPages ? ` · 사진을 못 찾은 ${fallbackPages}장은 페이지 전체를 한 장으로 담았어요` : '');
-  $('#pageList').innerHTML = state.pages.map((p) => `
+  if (isPhoneMode()) {
+    $('#pagesHint').textContent = `사진 ${state.pages.length}장` + (dupCount ? ` · 중복 의심 ${dupCount}장` : '');
+  } else {
+    $('#pagesHint').textContent = `페이지 ${state.pages.length}장 → 사진 ${photoCount}장` +
+      (fallbackPages ? ` · 사진을 못 찾은 ${fallbackPages}장은 페이지 전체를 한 장으로 담았어요` : '');
+  }
+  $('#pageList').innerHTML = state.pages.map((p) => {
+    const first = p.photos[0];
+    const meta = isPhoneMode()
+      ? (first ? `${first.w}×${first.h}` : '—')
+      : `사진 ${p.photos.length}장`;
+    return `
     <article class="page-card" data-page="${p.id}">
-      <img class="pc-img" src="${p.thumbUrl}" alt="${p.no}페이지 미리보기" loading="lazy">
-      ${p.fallback ? '<span class="pc-flag">한 장 처리</span>' : ''}
-      <button class="pc-del" data-act="del" data-page="${p.id}" aria-label="${p.no}페이지 지우기">✕</button>
+      <img class="pc-img" src="${p.thumbUrl}" alt="${pageTitle(p)} 미리보기" loading="lazy">
+      ${p.fallback && !isPhoneMode() ? '<span class="pc-flag">한 장 처리</span>' : ''}
+      <button class="pc-del" data-act="del" data-page="${p.id}" aria-label="${pageTitle(p)} 지우기">✕</button>
       <div class="pc-body">
-        <p class="pc-title">${p.no}페이지</p>
-        <p class="pc-meta">사진 ${p.photos.length}장</p>
+        <p class="pc-title">${pageTitle(p)}</p>
+        <p class="pc-meta">${meta}</p>
       </div>
-    </article>`).join('');
+    </article>`;
+  }).join('');
   $('#toReview').disabled = state.photos.length === 0;
   updateSettingsState();
 }
@@ -362,13 +498,13 @@ function cardHtml(p) {
   const on = p.sel;
   return `<article class="photo-card ${on ? 'is-on' : 'is-off'} ${p.dup ? 'is-dup' : ''}" data-photo="${p.id}">
     <div class="thumb-wrap">
-      <img src="${p.thumbUrl}" alt="${p.pageNo}페이지 ${p.idx}번 사진" loading="lazy">
+      <img src="${p.thumbUrl}" alt="${photoAlt(p)}" loading="lazy">
       <span class="check" aria-hidden="true">✓</span>
-      ${p.dup ? `<span class="badge-dup" title="${esc(p.dup.label)}와 비슷해요">중복 의심 ${Math.round(p.dup.score * 100)}%</span>` : ''}
-      <button class="btn-expand" data-act="view" data-photo="${p.id}" aria-label="${p.pageNo}페이지 ${p.idx}번 사진 크게 보기">⤢</button>
-      <input type="checkbox" ${on ? 'checked' : ''} aria-label="${p.pageNo}페이지 ${p.idx}번 사진 담기">
+      ${p.dup ? `<span class="badge-dup" title="비슷한 사진: ${esc(p.dup.label)}">중복 의심 ${Math.round(p.dup.score * 100)}%</span>` : ''}
+      <button class="btn-expand" data-act="view" data-photo="${p.id}" aria-label="${photoAlt(p)} 크게 보기">⤢</button>
+      <input type="checkbox" ${on ? 'checked' : ''} aria-label="${photoAlt(p)} 담기">
     </div>
-    <div class="photo-meta"><b>${p.pageNo}-${p.idx}</b><span>${p.w}×${p.h}</span></div>
+    <div class="photo-meta"><b>${photoKey(p)}</b><span>${p.w}×${p.h}</span></div>
   </article>`;
 }
 
@@ -379,6 +515,18 @@ function renderReview() {
   $('#reviewSummary').textContent = total
     ? `사진 ${total}장 중 ${sel}장 담음 · 중복 의심 ${dup}장`
     : '아직 사진이 없어요';
+
+  if (isPhoneMode()) {
+    $('#reviewList').innerHTML = state.photos.length
+      ? `<section class="page-block">
+          <div class="page-block-head">
+            <p class="pb-title">올린 사진 <span>${state.photos.length}장</span></p>
+          </div>
+          <div class="photo-grid">${state.photos.map(cardHtml).join('')}</div>
+        </section>`
+      : '<p class="empty">아직 사진이 없어요. 1단계에서 폰 사진을 골라 주세요.</p>';
+    return;
+  }
 
   $('#reviewList').innerHTML = state.pages.map((page) => `
     <section class="page-block">
@@ -440,7 +588,7 @@ function renderLookCards() {
         <em class="look-era">${esc(l.era || '')}</em>
       </span>
       <span class="look-name">${esc(l.title || l.name)}</span>
-      <span class="look-sub">${esc(l.meta || l.sub)}</span>
+      <span class="look-sub">${esc(isPhoneMode() && l.id === 'original' ? '원본 사진 그대로' : (l.meta || l.sub))}</span>
     </button>`;
   }).join('');
 }
@@ -454,6 +602,7 @@ function paintLook() {
   const id = state.settings.look;
   $('#lookAfterTag').textContent = `적용 후 · ${lookShort(id)}`;
   if ($('#sumLook')) $('#sumLook').textContent = lookName(id);
+  if ($('#sumQuality')) $('#sumQuality').textContent = qualityLabel();
   $('#lookBefore').src = lookCache.beforeUrl || '';
   const big = lookCache.big.get(id);
   $('#lookAfter').src = big || lookCache.beforeUrl || '';
@@ -463,7 +612,9 @@ function paintLook() {
     c.setAttribute('aria-checked', String(on));
   });
   const note = id === 'original'
-    ? '룩을 입히지 않고 자르기 · 빛반사 완화만 합니다.'
+    ? (isPhoneMode()
+      ? '룩을 입히지 않고 원본 사진 그대로 담습니다.'
+      : '룩을 입히지 않고 자르기 · 빛반사 완화만 합니다.')
     : `'${lookName(id)}' 룩이 ZIP 안의 사진 ${state.photos.filter((p) => p.sel).length}장 모두에 적용됩니다.`;
   $('#lookNote').textContent = note;
 }
@@ -523,6 +674,13 @@ function setLook(id) {
   }).catch(() => {});
 }
 
+function qualityLabel() {
+  const sel = state.photos.filter((p) => p.sel);
+  if (!sel.length) return '—';
+  if (state.settings.look === 'original' && sel.every((p) => p.quality === 'original')) return '원본 파일 그대로';
+  return `원본 해상도 · JPEG ${Math.round(JPEG_Q * 100)}%`;
+}
+
 function renderSave() {
   const sel = state.photos.filter((p) => p.sel);
   const excluded = state.photos.length - sel.length;
@@ -538,6 +696,9 @@ function renderSave() {
   $('#treeTitle').textContent = `${name}.zip`;
   $('#downloadZip').disabled = sel.length === 0;
   $('#shareZip').hidden = !(canShareFile() && lastZip);
+  if ($('#sumQuality')) {
+    $('#sumQuality').textContent = qualityLabel();
+  }
 
   const lines = [`${name}/`];
   const max = 8;
@@ -575,16 +736,16 @@ function removePage(pageId) {
 async function reanalyzePage(pageId, single) {
   if (state.busy) return;
   const page = findPage(pageId);
-  if (!page || !page.file) return;
+  if (!page || !page.file || page.phone) return;   // 폰 사진 모드는 자를 것이 없다
   state.busy = true;
   showProcessing(single ? '페이지 전체를 한 장으로 담는 중…' : '이 페이지를 다시 살펴보는 중…', 8);
   try {
-    const canvas = await decodeImage(page.file);
+    const canvas = (await decodeImage(page.file, page.phone ? MAX_PHONE_SIDE : MAX_PAGE_SIDE)).canvas;
     try {
       let crops = [];
       if (single) {
         page.fallback = true;
-        crops = [makeThumb(canvas, MAX_PHOTO_SIDE)];
+        crops = [makeThumb(canvas, MAX_CROP_SIDE)];
       } else {
         // 감도 세 가지를 모두 시도해 사진을 가장 많이 찾은 결과를 쓴다
         let best = null;
@@ -601,8 +762,8 @@ async function reanalyzePage(pageId, single) {
         try {
           page.fallback = !best.quads.length;
           crops = best.quads.length
-            ? best.quads.map((q) => best.analysis.crop(q))
-            : [best.analysis.fullCrop()];
+            ? best.quads.map((q) => best.analysis.crop(q, MAX_CROP_SIDE))
+            : [best.analysis.fullCrop(MAX_CROP_SIDE)];
         } finally {
           best.analysis.dispose();
         }
@@ -673,9 +834,10 @@ async function buildZip() {
   const sel = state.photos.filter((p) => p.sel);
   const name = safeName(state.album);
   const look = state.settings.look;
+  const phone = isPhoneMode();
   const zip = new JSZip();
   const folder = zip.folder(name);
-  const rows = ['번호,파일명,원본 페이지,크기(px),중복 의심,적용 룩'];
+  const rows = [['번호', '파일명', phone ? '원본 사진' : '원본 페이지', '크기(px)', '중복 의심', '저장 화질', '적용 룩'].join(',')];
   for (let i = 0; i < sel.length; i++) {
     const p = sel[i];
     const fn = String(i + 1).padStart(3, '0') + '.jpg';
@@ -684,14 +846,18 @@ async function buildZip() {
       setProcessing(`'${lookName(look)}' 룩 입히는 중… ${i + 1}/${sel.length}`, (i / Math.max(1, sel.length)) * 88);
       const base = await blobToCanvas(p.blob);
       const graded = applyLook(base, look);
-      blob = await canvasToBlob(graded, 'image/jpeg', 0.92);
+      blob = await canvasToBlob(graded, 'image/jpeg', JPEG_Q);
       base.width = 0; base.height = 0;
       graded.width = 0; graded.height = 0;
     }
     folder.file(fn, blob);
     rows.push([
-      i + 1, fn, `${p.pageNo}페이지`, `${p.w}x${p.h}`,
+      i + 1,
+      fn,
+      csvCell(phone ? `${p.pageNo}번` : `${p.pageNo}페이지`),
+      `${p.w}x${p.h}`,
       p.dup ? `의심 ${Math.round(p.dup.score * 100)}%` : '',
+      look !== 'original' || p.quality !== 'original' ? `JPEG ${Math.round(JPEG_Q * 100)}%` : '원본 파일 그대로',
       csvCell(lookName(look)),
     ].join(','));
   }
@@ -723,7 +889,9 @@ async function downloadZip() {
     $('#shareZip').hidden = !canShareFile();
     $('#nextAlbum').hidden = false;
     $('#saveHint').textContent =
-      `'${name}.zip' (${fmtSize(blob.size)}) 을(를) 만들었어요. ${state.settings.look === 'original' ? '' : `룩 '${lookName(state.settings.look)}' 적용. `}아이폰 '파일' 앱이나 PC 다운로드 폴더에서 USB로 옮겨 주세요.`;
+      `'${name}.zip' (${fmtSize(blob.size)}) 을(를) 만들었어요. ` +
+      (state.settings.look === 'original' ? '원본 화질 그대로. ' : `룩 '${lookName(state.settings.look)}' 적용. `) +
+      '아이폰 \'파일\' 앱이나 PC 다운로드 폴더에서 USB로 옮겨 주세요.';
     toast('ZIP 파일을 만들었어요');
   } catch (e) {
     console.error(e);
@@ -754,7 +922,8 @@ function nextAlbumName(name) {
 function finishAlbum() {
   // 이번 앨범 지문을 기록 → 다음 앨범 사진과 겹치면 알려 줌
   const entries = state.photos.map((p) => ({
-    phash: p.phash, dhash: p.dhash, sig: p.sig, albumName: p.albumName, pageNo: p.pageNo, idx: p.idx,
+    phash: p.phash, dhash: p.dhash, sig: p.sig, mode: p.mode,
+    albumName: p.albumName, pageNo: p.pageNo, idx: p.idx,
   }));
   state.history = state.history.concat(entries).slice(-6000);
   saveHistory();
@@ -773,7 +942,7 @@ function finishAlbum() {
   $('#albumName').value = state.album;
   $('#nextAlbum').hidden = true;
   $('#shareZip').hidden = true;
-  $('#saveHint').textContent = '내려받은 ZIP은 아이폰 파일 앱이나 PC 다운로드 폴더에 있어요. 다음 앨범 이름을 확인하고 페이지를 올려 주세요.';
+  $('#saveHint').textContent = '내려받은 ZIP은 아이폰 파일 앱이나 PC 다운로드 폴더에 있어요. 다음 앨범 이름을 확인하고 사진을 올려 주세요.';
   renderPages();
   renderReview();
   setScreen(1);
@@ -786,10 +955,9 @@ function openLightbox(id) {
   if (!p) return;
   state.lightboxId = id;
   state.showBefore = false;
-  $('#lightboxTitle').textContent = `${p.pageNo}페이지 ${p.idx}번 · ${p.w}×${p.h}`;
+  $('#lightboxTitle').textContent = `${photoAlt(p)} · ${p.w}×${p.h}`;
   $('#lightboxImg').src = p.url;
-  $('#lightboxDup').textContent = p.dup ? `중복 의심 ${Math.round(p.dup.score * 100)}% · ${p.dup.label}` : '';
-  $('#toggleBefore').hidden = !p.urlOrig;
+  $('#lightboxDup').textContent = p.dup ? `중복 의심 ${Math.round(p.dup.score * 100)}% · ${p.dup.label}` : '';  $('#toggleBefore').hidden = !p.urlOrig;
   $('#toggleBefore').textContent = '보정 전 보기';
   $('#lightbox').classList.add('open');
   document.body.style.overflow = 'hidden';
@@ -809,8 +977,86 @@ function toggleBeforeAfter() {
   $('#toggleBefore').textContent = state.showBefore ? '보정 후 보기' : '보정 전 보기';
 }
 
+/* ── 모드 (실물 앨범 스캔 / 폰 사진 정리) ────── */
+function applyMode() {
+  const phone = isPhoneMode();
+  $$('.mode-btn').forEach((b) => {
+    const on = b.dataset.mode === state.mode;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+
+  // 히어로 문구
+  $('#heroTitle').innerHTML = phone
+    ? '폰 사진을 고르면<br><em>중복만 걸러</em> ZIP으로 묶어 드려요'
+    : '앨범 한 장을 찍으면<br>사진을 <em>낱장으로</em> 나눠 드려요';
+  $('#heroSub').textContent = phone
+    ? '이미 찍혀 있는 폰 사진에서 비슷한 사진을 골라내고, 원하는 룩을 입혀 PC·USB용 ZIP으로 묶습니다. 자르기·분리 단계는 없어요.'
+    : '한 페이지에 붙은 사진 1~4장을 자동으로 찾아 반듯하게 자르고, 중복은 걸러 냅니다.';
+
+  // 올리기 버튼 — 폰 모드에서는 사진첩이 기본
+  $('#btnCamera').hidden = phone;
+  $('#btnLibrary').classList.toggle('primary', phone);
+  $('#libTitle').textContent = phone ? '폰 사진 고르기' : '사진첩에서 고르기';
+  $('#libSub').textContent = phone ? '여러 장 한 번에 · 자르기 없음' : '여러 장 한 번에';
+  $('#albumLabel').textContent = phone ? '저장 폴더 이름' : '앨범 이름';
+  $('#qualityNote').textContent = phone
+    ? '📐 폰 사진은 원본 해상도 그대로 담고, 보정을 꺼 두면 파일을 다시 압축하지도 않아요.'
+    : '📐 사진은 원본 해상도 그대로, JPEG 95% 고화질로 저장돼요.';
+  $('#noticeText').textContent = phone
+    ? '사진은 브라우저 안에서만 처리되고 어디에도 업로드되지 않아요. 원본 사진은 폰에서 지우지 않으니, ZIP으로 받은 뒤 확인하고 정리하세요.'
+    : '사진은 브라우저 안에서만 처리되고 어디에도 업로드되지 않아요. 탭을 닫으면 작업 중인 목록이 사라지니, 한 앨범씩 ZIP으로 저장해 주세요.';
+
+  // 옵션
+  $('#sensitivityRow').hidden = phone;
+  $('#glareHint').textContent = phone
+    ? '사진을 다시 찍어 반사가 있을 때만 켜세요'
+    : '비닐·실내등 때문에 하얗게 뜬 부분을 눌러 줍니다';
+  $('#enhanceHint').textContent = phone
+    ? '색이 바랜 사진을 살립니다 (끄면 원본 픽셀 유지)'
+    : '누런 톤·저대비를 자연스럽게 살립니다';
+  $('#optGlare').checked = !!state.settings.glare;
+  $('#optEnhance').checked = !!state.settings.enhance;
+  $('#optDedupe').checked = !!state.settings.dedupe;
+  $('#optHistory').checked = !!state.settings.history;
+  $('#optSensitivity').value = state.settings.sensitivity;
+
+  // 단계·화면 문구
+  $('#step2Label').textContent = phone ? '중복 확인' : '분리·중복 확인';
+  $('#pagesTitle').textContent = phone ? '올린 사진' : '올린 페이지';
+  $('#h2').textContent = phone ? '중복 사진 확인' : '분리 결과 확인';
+  $('#toReview').textContent = phone ? '중복 확인하기' : '분리 결과 확인';
+  $('#lookTip').textContent = phone
+    ? '‘색 보정’을 끄면 폰 사진 원본 픽셀 그대로 저장돼요. 룩을 고르면 그 사진에만 발색이 입혀집니다.'
+    : "'색 보정' 옵션을 켜 두면 원본 그대로에도 옛 사진 색 복원이 함께 들어갑니다.";
+
+  updateSettingsState();
+  renderPages();
+  renderReview();
+  if (state.screen === 3) renderSave();
+}
+
+function setMode(mode) {
+  if (mode !== 'album' && mode !== 'phone') return;
+  if (mode === state.mode) return;
+  if (state.photos.length) {
+    toast('올린 사진이 있어요. 모드를 바꾸려면 ‘전부 지우기’를 먼저 눌러 주세요.', 3200);
+    return;
+  }
+  state.settingsAll[state.mode] = state.settings;   // 지금 모드 설정 보관
+  state.mode = mode;
+  state.settings = state.settingsAll[mode];         // 새 모드 설정으로 교체
+  applyMode();
+  saveSettings();
+  window.scrollTo(0, 0);
+  toast(mode === 'phone'
+    ? '폰 사진 정리 — 자르기 없이 중복만 걸러 ZIP으로 묶어요'
+    : '실물 앨범 스캔 — 페이지에서 사진을 찾아 낱장으로 나눠요', 2800);
+}
+
 /* ── 이벤트 연결 ───────────────────────────── */
 function bind() {
+  $$('.mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#btnCamera').addEventListener('click', () => $('#fileCamera').click());
   $('#btnLibrary').addEventListener('click', () => $('#fileLibrary').click());
 
@@ -964,6 +1210,7 @@ function init() {
   loadSettings();
   $('#albumName').value = state.album;
   bind();
+  applyMode();
   updateSettingsState();
   renderPages();
   renderReview();
@@ -983,4 +1230,5 @@ init();
 if (new URLSearchParams(location.search).has('debug')) {
   window.__albumState = state;
   window.__albumFx = { enhanceCanvas, reduceGlare, applyLook, LOOKS };
+  window.__albumCaps = { MAX_PAGE_SIDE, MAX_CROP_SIDE, MAX_PHOTO_SIDE, MAX_PHONE_SIDE, JPEG_Q };
 }
