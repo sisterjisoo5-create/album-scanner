@@ -2,7 +2,7 @@
  *  · 평소에는 네트워크를 먼저 보고(새로 배포한 버전이 바로 반영되게),
  *    네트워크가 없을 때만 캐시로 응답한다.
  */
-const CACHE = 'album-scanner-v8';
+const CACHE = 'album-scanner-v9';
 const SHELL = [
   './',
   'index.html',
@@ -41,7 +41,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await fetch(req);
+      // 브라우저 HTTP 캐시(10분)를 건너뛰고 서버의 최신 파일을 받는다
+      const res = await fetch(req, { cache: 'no-store' });
       if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
       return res;
     } catch (err) {
