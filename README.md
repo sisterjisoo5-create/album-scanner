@@ -3,7 +3,7 @@
 40년 된 사진 앨범을 **한 장씩 찍어 낱장으로 정리**하는 웹앱(PWA) 시제품입니다.
 아이폰 사파리와 PC 브라우저에서 모두 동작하며, **사진은 서버로 전송되지 않고 브라우저 안에서만** 처리됩니다.
 
-- 작업 경로: `work/album-scanner/`
+- **라이브**: https://sisterjisoo5-create.github.io/album-scanner/ (GitHub Pages · `main` 브랜치 root)
 - 실행: 정적 파일이므로 아무 웹 서버에나 올리면 됩니다 (`python3 -m http.server`).
   모듈 스크립트·서비스 워커 때문에 `file://`로 직접 열면 동작하지 않습니다.
 
@@ -56,6 +56,8 @@ vendor/jszip.min.js   ZIP 생성 (JSZip 3.10.1)
 tools/make_icons.py   아이콘 생성 스크립트
 test/                 테스트 이미지 생성·실브라우저 검증 스크립트
 ```
+
+> 이 저장소(공개 배포본)에는 앱 실행에 필요한 파일만 들어 있고, 위 `tools/`·`test/`(테스트 이미지·스크린샷·검증 스크립트)는 제외했습니다.
 
 ## 테스트
 
