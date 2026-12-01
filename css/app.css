@@ -22,6 +22,9 @@
 
 * { box-sizing: border-box; }
 
+/* hidden 속성은 항상 이긴다 (.big-btn 처럼 display 를 지정한 요소 포함) */
+[hidden] { display: none !important; }
+
 html { -webkit-text-size-adjust: 100%; }
 
 body {
