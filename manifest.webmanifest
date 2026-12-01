@@ -1,0 +1,21 @@
+{
+  "name": "앨범 스캐너 — 40년 사진 앨범 정리",
+  "short_name": "앨범 스캐너",
+  "description": "낡은 사진 앨범 페이지를 찍으면 사진을 낱장으로 분리해 앨범별 ZIP으로 저장합니다. 사진은 기기 밖으로 나가지 않습니다.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#faf6ef",
+  "theme_color": "#faf6ef",
+  "lang": "ko",
+  "dir": "ltr",
+  "categories": ["photo", "productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

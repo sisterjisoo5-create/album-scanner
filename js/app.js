@@ -1,0 +1,788 @@
+/**
+ * 앨범 스캐너 — 앱 로직
+ * ① 사진 올리기 → ② 분리·중복 확인 → ③ 앨범별 ZIP 저장
+ */
+import { analyzePage } from './detect.js';
+import { enhanceCanvas } from './enhance.js';
+import { hashCanvas, hashDistance, sigCorrelation } from './hash.js';
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+const MAX_UPLOAD_SIDE = 3000;   // 페이지 원본 최대 변
+const MAX_PHOTO_SIDE = 2400;    // 낱장 최대 변
+const THUMB_SIDE = 400;
+const DUP_PHASH = 12;           // 64비트 중 다른 비트 수
+const DUP_DHASH = 8;
+
+const LS_SETTINGS = 'albumscanner.settings.v1';
+const LS_HISTORY = 'albumscanner.history.v1';
+const LS_ALBUM = 'albumscanner.album.v1';
+
+const state = {
+  album: '앨범_01',
+  screen: 1,
+  pages: [],
+  photos: [],
+  settings: { enhance: true, dedupe: true, history: true, sensitivity: 'normal' },
+  history: [],
+  busy: false,
+  lightboxId: null,
+  showBefore: false,
+  clearArmed: 0,
+};
+
+let lastZip = null;
+let toastTimer = 0;
+
+/* ── 작은 도구들 ───────────────────────────── */
+const uid = () => 'id' + Math.random().toString(36).slice(2, 9);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function fmtSize(bytes) {
+  if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + 'KB';
+  return (bytes / 1024 / 1024).toFixed(1) + 'MB';
+}
+
+function safeName(name) {
+  const cleaned = String(name || '').trim().replace(/\s+/g, '_').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
+  return cleaned || '앨범';
+}
+
+function toast(msg, ms = 2200) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function showProcessing(text, percent = 0, sub = '처음 한 번은 인식 엔진을 준비하느라 조금 걸려요.') {
+  $('#processingText').textContent = text;
+  $('#processingSub').textContent = sub;
+  $('#processingBar').style.width = clamp(percent, 0, 100) + '%';
+  $('#processing').classList.add('show');
+}
+function setProcessing(text, percent) {
+  if (text) $('#processingText').textContent = text;
+  $('#processingBar').style.width = clamp(percent, 0, 100) + '%';
+}
+function hideProcessing() { $('#processing').classList.remove('show'); }
+
+/* ── 이미지 유틸 ───────────────────────────── */
+function canvasToBlob(canvas, type = 'image/jpeg', quality = 0.9) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('이미지를 저장하지 못했습니다'))), type, quality);
+  });
+}
+
+function makeThumb(source, maxSide = THUMB_SIDE) {
+  const k = Math.min(1, maxSide / Math.max(source.width, source.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(source.width * k));
+  c.height = Math.max(1, Math.round(source.height * k));
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#efe8dc';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(source, 0, 0, c.width, c.height);
+  return c;
+}
+
+function downscale(source, maxSide) {
+  if (Math.max(source.width, source.height) <= maxSide) return source;
+  return makeThumb(source, maxSide);
+}
+
+async function decodeImage(file) {
+  let bitmap = null;
+  try {
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    }
+  } catch (e) {
+    bitmap = null;
+  }
+  if (!bitmap) {
+    bitmap = await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이 사진 형식은 브라우저에서 열 수 없어요 (HEIC 등)')); };
+      img.src = url;
+    });
+  }
+  const w0 = bitmap.width, h0 = bitmap.height;
+  if (!w0 || !h0) throw new Error('사진 크기를 읽지 못했어요');
+  const k = Math.min(1, MAX_UPLOAD_SIDE / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w0 * k);
+  c.height = Math.round(h0 * k);
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, c.width, c.height);
+  if (bitmap.close) bitmap.close();
+  return c;
+}
+
+/* ── 설정 저장/복원 ────────────────────────── */
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
+    Object.assign(state.settings, s || {});
+    const album = localStorage.getItem(LS_ALBUM);
+    if (album) state.album = album;
+    const h = JSON.parse(localStorage.getItem(LS_HISTORY) || '[]');
+    if (Array.isArray(h)) state.history = h.filter((e) => e && e.phash && e.dhash);
+  } catch (e) { /* 저장소를 못 쓰면 기본값 */ }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(LS_SETTINGS, JSON.stringify(state.settings));
+    localStorage.setItem(LS_ALBUM, state.album);
+  } catch (e) { /* 무시 */ }
+}
+
+function saveHistory() {
+  try {
+    localStorage.setItem(LS_HISTORY, JSON.stringify(state.history.slice(-6000)));
+  } catch (e) { /* 용량 초과 시 조용히 넘어감 */ }
+}
+
+/* ── 중복 판정 ─────────────────────────────── */
+function recomputeDuplicates() {
+  const pool = [];        // 이 앨범에서 먼저 처리된 사진
+  const useDedupe = state.settings.dedupe;
+
+  for (const p of state.photos) {
+    p.dup = null;
+    if (useDedupe) {
+      let best = null;
+      const consider = (q, label) => {
+        const dist = hashDistance(p, q);
+        const corr = sigCorrelation(p.sig, q.sig);
+        const near =
+          (dist.p <= DUP_PHASH && corr >= 0.65) ||
+          (dist.p <= 20 && corr >= 0.82) ||
+          (dist.d <= DUP_DHASH && corr >= 0.6);
+        if (!near) return;
+        const byP = 0.5 * (1 - dist.p / 64) + 0.5 * Math.max(0, corr);
+        const byD = 1 - dist.d / 32;
+        const score = Math.min(1, Math.max(byP, byD));
+        if (!best || score > best.score) best = { score, label };
+      };
+      for (const q of pool) consider(q, `${q.albumName} · ${q.pageNo}페이지 ${q.idx}번`);
+      if (state.settings.history) {
+        for (const h of state.history) consider(h, `이전 앨범 ${h.albumName} · ${h.pageNo}페이지 ${h.idx}번`);
+      }
+      if (best) {
+        p.dup = { score: best.score, label: best.label };
+        if (!p.userTouched && p.sel) { p.sel = false; p.autoExcluded = true; }
+      }
+    }
+    if (!p.dup && p.autoExcluded && !p.userTouched) { p.sel = true; p.autoExcluded = false; }
+    pool.push(p);
+  }
+}
+
+/* ── 페이지 처리 ───────────────────────────── */
+async function makePhoto(cropCanvas, page, idx) {
+  const scaled = downscale(cropCanvas, MAX_PHOTO_SIDE);
+  const w = scaled.width, h = scaled.height;
+  if (w < 24 || h < 24) return null;
+
+  const hash = hashCanvas(scaled);
+  const origBlob = await canvasToBlob(scaled, 'image/jpeg', 0.9);
+
+  let blob = origBlob;
+  let enhancedCanvas = null;
+  if (state.settings.enhance) {
+    enhancedCanvas = enhanceCanvas(scaled);
+    blob = await canvasToBlob(enhancedCanvas, 'image/jpeg', 0.92);
+  }
+  const thumbBlob = await canvasToBlob(makeThumb(enhancedCanvas || scaled), 'image/jpeg', 0.82);
+
+  const photo = {
+    id: uid(),
+    albumName: state.album,
+    pageNo: page.no,
+    idx,
+    w, h,
+    blob,
+    blobOrig: state.settings.enhance ? origBlob : null,
+    url: URL.createObjectURL(blob),
+    urlOrig: state.settings.enhance ? URL.createObjectURL(origBlob) : null,
+    thumbUrl: URL.createObjectURL(thumbBlob),
+    phash: hash.phash,
+    dhash: hash.dhash,
+    sig: hash.sig,
+    bytes: blob.size,
+    sel: true,
+    userTouched: false,
+    autoExcluded: false,
+    dup: null,
+  };
+  return photo;
+}
+
+async function processFile(file, orderInfo) {
+  const canvas = await decodeImage(file);
+  const pageNo = state.pages.length + 1;
+  const page = {
+    id: uid(),
+    no: pageNo,
+    file,
+    thumbUrl: null,
+    photos: [],
+    fallback: false,
+  };
+  try {
+    const analysis = await analyzePage(canvas, { sensitivity: state.settings.sensitivity });
+    try {
+      page.thumbUrl = URL.createObjectURL(await canvasToBlob(makeThumb(canvas, 560), 'image/jpeg', 0.8));
+      const quads = analysis.quads;
+      if (!quads.length) page.fallback = true;
+      const crops = quads.length ? quads.map((q) => analysis.crop(q)) : [analysis.fullCrop()];
+      for (let i = 0; i < crops.length; i++) {
+        const crop = crops[i];
+        if (!crop) continue;
+        if (orderInfo) orderInfo.setProcessing(
+          `${pageNo}페이지 · 사진 ${analysis.quads.length || 1}장으로 나누는 중`,
+          orderInfo.percent + (100 / orderInfo.total) * 0.5
+        );
+        const photo = await makePhoto(crop, page, page.photos.length + 1);
+        if (photo) page.photos.push(photo);
+        crop.width = 0; crop.height = 0;
+      }
+    } finally {
+      analysis.dispose();
+    }
+  } finally {
+    canvas.width = 0; canvas.height = 0;
+  }
+  return page.photos.length ? page : null;
+}
+
+async function handleFiles(fileList) {
+  if (state.busy) return;
+  const files = Array.from(fileList || []).filter(
+    (f) => f && (f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp|bmp)$/i.test(f.name || ''))
+  );
+  if (!files.length) { toast('사진 파일이 아니에요'); return; }
+
+  state.busy = true;
+  const failed = [];
+  showProcessing('페이지를 살펴보는 중…', 3, '사진은 이 기기 안에서만 처리돼요.');
+
+  for (let i = 0; i < files.length; i++) {
+    const percent = (i / files.length) * 100;
+    setProcessing(`${i + 1}/${files.length} · 페이지를 살펴보는 중`, percent);
+    try {
+      const page = await processFile(files[i], { setProcessing, percent, total: files.length });
+      if (!page) { failed.push(files[i].name); continue; }
+      state.pages.push(page);
+      state.photos.push(...page.photos);
+      renderPages();
+    } catch (e) {
+      console.error(e);
+      failed.push(files[i].name);
+    }
+  }
+
+  recomputeDuplicates();
+  state.busy = false;
+  hideProcessing();
+  renderPages();
+  renderReview();
+
+  const found = state.photos.length;
+  const dup = state.photos.filter((p) => p.dup).length;
+  if (failed.length) {
+    toast(`${failed.length}장을 읽지 못했어요 (${failed.slice(0, 2).join(', ')})`, 3500);
+  } else {
+    toast(`사진 ${found}장을 찾았어요${dup ? ` · 중복 의심 ${dup}장` : ''}`, 2600);
+  }
+}
+
+/* ── 화면 ─────────────────────────────────── */
+function setScreen(n) {
+  if ((n === 2 || n === 3) && !state.photos.length) n = 1;
+  state.screen = n;
+  $$('.screen').forEach((s) => s.classList.toggle('is-active', s.id === `screen-${n}`));
+  $$('.step').forEach((b) => {
+    if (b.dataset.goto === String(n)) b.setAttribute('aria-current', 'step');
+    else b.removeAttribute('aria-current');
+  });
+  $('#dock1').hidden = n !== 1;
+  $('#dock2').hidden = n !== 2;
+  if (n === 2) renderReview();
+  if (n === 3) renderSave();
+  window.scrollTo(0, 0);
+}
+
+function updateSettingsState() {
+  const bits = [];
+  bits.push(state.settings.enhance ? '색 보정' : '보정 없음');
+  bits.push(state.settings.dedupe ? '중복 검사' : '중복 검사 없음');
+  const label = { normal: '보통', sensitive: '민감', strict: '적게' }[state.settings.sensitivity] || '보통';
+  bits.push(`감도 ${label}`);
+  $('#settingsState').textContent = bits.join(' · ');
+}
+
+function renderPages() {
+  const sec = $('#pagesSection');
+  sec.hidden = state.pages.length === 0;
+  $('#pageCount').textContent = state.pages.length;
+  const photoCount = state.photos.length;
+  const fallbackPages = state.pages.filter((p) => p.fallback).length;
+  $('#pagesHint').textContent = `페이지 ${state.pages.length}장 → 사진 ${photoCount}장` +
+    (fallbackPages ? ` · 사진을 못 찾은 ${fallbackPages}장은 페이지 전체를 한 장으로 담았어요` : '');
+  $('#pageList').innerHTML = state.pages.map((p) => `
+    <article class="page-card" data-page="${p.id}">
+      <img class="pc-img" src="${p.thumbUrl}" alt="${p.no}페이지 미리보기" loading="lazy">
+      ${p.fallback ? '<span class="pc-flag">한 장 처리</span>' : ''}
+      <button class="pc-del" data-act="del" data-page="${p.id}" aria-label="${p.no}페이지 지우기">✕</button>
+      <div class="pc-body">
+        <p class="pc-title">${p.no}페이지</p>
+        <p class="pc-meta">사진 ${p.photos.length}장</p>
+      </div>
+    </article>`).join('');
+  $('#toReview').disabled = state.photos.length === 0;
+  updateSettingsState();
+}
+
+function cardHtml(p) {
+  const on = p.sel;
+  return `<article class="photo-card ${on ? 'is-on' : 'is-off'} ${p.dup ? 'is-dup' : ''}" data-photo="${p.id}">
+    <div class="thumb-wrap">
+      <img src="${p.thumbUrl}" alt="${p.pageNo}페이지 ${p.idx}번 사진" loading="lazy">
+      <span class="check" aria-hidden="true">✓</span>
+      ${p.dup ? `<span class="badge-dup" title="${esc(p.dup.label)}와 비슷해요">중복 의심 ${Math.round(p.dup.score * 100)}%</span>` : ''}
+      <button class="btn-expand" data-act="view" data-photo="${p.id}" aria-label="${p.pageNo}페이지 ${p.idx}번 사진 크게 보기">⤢</button>
+      <input type="checkbox" ${on ? 'checked' : ''} aria-label="${p.pageNo}페이지 ${p.idx}번 사진 담기">
+    </div>
+    <div class="photo-meta"><b>${p.pageNo}-${p.idx}</b><span>${p.w}×${p.h}</span></div>
+  </article>`;
+}
+
+function renderReview() {
+  const total = state.photos.length;
+  const sel = state.photos.filter((p) => p.sel).length;
+  const dup = state.photos.filter((p) => p.dup).length;
+  $('#reviewSummary').textContent = total
+    ? `사진 ${total}장 중 ${sel}장 담음 · 중복 의심 ${dup}장`
+    : '아직 사진이 없어요';
+
+  $('#reviewList').innerHTML = state.pages.map((page) => `
+    <section class="page-block">
+      <div class="page-block-head">
+        <p class="pb-title">${page.no}페이지 <span>사진 ${page.photos.length}장${page.fallback ? ' · 한 장 처리' : ''}</span></p>
+        <div class="pb-actions">
+          <button class="mini-btn" data-act="reanalyze" data-page="${page.id}">다시 감지</button>
+          <button class="mini-btn" data-act="single" data-page="${page.id}">한 장으로</button>
+        </div>
+      </div>
+      <div class="photo-grid">${page.photos.map(cardHtml).join('')}</div>
+    </section>`).join('') || '<p class="empty">아직 사진이 없어요. 1단계에서 앨범 페이지를 올려 주세요.</p>';
+}
+
+function renderSave() {
+  const sel = state.photos.filter((p) => p.sel);
+  const excluded = state.photos.length - sel.length;
+  const dup = state.photos.filter((p) => p.dup).length;
+  const bytes = sel.reduce((s, p) => s + p.bytes, 0);
+  const name = safeName(state.album);
+
+  $('#sumAlbum').textContent = name;
+  $('#sumCount').textContent = `${sel.length}장`;
+  $('#sumExcluded').textContent = `${excluded}장`;
+  $('#sumDup').textContent = `${dup}장`;
+  $('#sumSize').textContent = sel.length ? `약 ${fmtSize(bytes)}` : '—';
+  $('#treeTitle').textContent = `${name}.zip`;
+  $('#downloadZip').disabled = sel.length === 0;
+  $('#shareZip').hidden = !(canShareFile() && lastZip);
+
+  const lines = [`${name}/`];
+  const max = 8;
+  sel.slice(0, max).forEach((p, i) => lines.push(`  ${String(i + 1).padStart(3, '0')}.jpg`));
+  if (sel.length > max) lines.push(`  … 외 ${sel.length - max}장`);
+  lines.push(`${name}_목록.csv`);
+  $('#treeView').textContent = lines.join('\n');
+}
+
+/* ── 페이지 조작 ───────────────────────────── */
+function findPage(id) { return state.pages.find((p) => p.id === id); }
+function findPhoto(id) { return state.photos.find((p) => p.id === id); }
+
+function revokePhoto(p) {
+  [p.url, p.urlOrig, p.thumbUrl].forEach((u) => { if (u) URL.revokeObjectURL(u); });
+}
+
+function removePage(pageId) {
+  const idx = state.pages.findIndex((p) => p.id === pageId);
+  if (idx < 0) return;
+  const [page] = state.pages.splice(idx, 1);
+  state.photos = state.photos.filter((p) => p.pageNo !== page.no);
+  page.photos.forEach(revokePhoto);
+  if (page.thumbUrl) URL.revokeObjectURL(page.thumbUrl);
+  state.pages.forEach((p, i) => { p.no = i + 1; });
+  state.photos.forEach((p) => { p.pageNo = (state.pages.find((pg) => pg.photos.includes(p)) || {}).no || p.pageNo; });
+  recomputeDuplicates();
+  renderPages();
+  renderReview();
+}
+
+async function reanalyzePage(pageId, single) {
+  if (state.busy) return;
+  const page = findPage(pageId);
+  if (!page || !page.file) return;
+  state.busy = true;
+  showProcessing(single ? '페이지 전체를 한 장으로 담는 중…' : '이 페이지를 다시 살펴보는 중…', 8);
+  try {
+    const canvas = await decodeImage(page.file);
+    try {
+      let crops = [];
+      if (single) {
+        page.fallback = true;
+        crops = [makeThumb(canvas, MAX_PHOTO_SIDE)];
+      } else {
+        // 감도 세 가지를 모두 시도해 사진을 가장 많이 찾은 결과를 쓴다
+        let best = null;
+        for (const sens of ['normal', 'sensitive', 'strict']) {
+          const analysis = analyzePage(canvas, { sensitivity: sens });
+          const qs = analysis.quads;
+          if (!best || qs.length > best.quads.length) {
+            if (best) best.analysis.dispose();
+            best = { analysis, quads: qs, sens };
+          } else {
+            analysis.dispose();
+          }
+        }
+        try {
+          page.fallback = !best.quads.length;
+          crops = best.quads.length
+            ? best.quads.map((q) => best.analysis.crop(q))
+            : [best.analysis.fullCrop()];
+        } finally {
+          best.analysis.dispose();
+        }
+      }
+
+      // 기존 사진 정리
+      const old = page.photos;
+      page.photos = [];
+      state.photos = state.photos.filter((p) => !old.includes(p));
+      old.forEach(revokePhoto);
+
+      for (const crop of crops) {
+        if (!crop) continue;
+        const photo = await makePhoto(crop, page, page.photos.length + 1);
+        if (photo) page.photos.push(photo);
+        crop.width = 0; crop.height = 0;
+      }
+      state.photos.push(...page.photos);
+      state.photos.sort((a, b) => (a.pageNo - b.pageNo) || (a.idx - b.idx));
+      recomputeDuplicates();
+      renderPages();
+      renderReview();
+      toast(`이 페이지에서 사진 ${page.photos.length}장을 찾았어요`);
+    } finally {
+      canvas.width = 0; canvas.height = 0;
+    }
+  } catch (e) {
+    console.error(e);
+    toast('다시 감지하지 못했어요');
+  } finally {
+    state.busy = false;
+    hideProcessing();
+  }
+}
+
+/* ── ZIP ──────────────────────────────────── */
+function canShareFile() {
+  try {
+    return !!(navigator.canShare && navigator.share);
+  } catch (e) { return false; }
+}
+
+async function buildZip() {
+  const sel = state.photos.filter((p) => p.sel);
+  const name = safeName(state.album);
+  const zip = new JSZip();
+  const folder = zip.folder(name);
+  const rows = ['번호,파일명,원본 페이지,크기(px),중복 의심'];
+  sel.forEach((p, i) => {
+    const fn = String(i + 1).padStart(3, '0') + '.jpg';
+    folder.file(fn, p.blob);
+    rows.push([i + 1, fn, `${p.pageNo}페이지`, `${p.w}x${p.h}`, p.dup ? `의심 ${Math.round(p.dup.score * 100)}%` : ''].join(','));
+  });
+  zip.file(`${name}_목록.csv`, '\ufeff' + rows.join('\r\n'));
+  return zip.generateAsync({ type: 'blob', compression: 'STORE' }, (m) => {
+    setProcessing(`ZIP 만드는 중… ${Math.round(m.percent)}%`, m.percent);
+  }).then((blob) => ({ blob, name }));
+}
+
+async function downloadZip() {
+  if (state.busy) return;
+  const sel = state.photos.filter((p) => p.sel);
+  if (!sel.length) { toast('담을 사진이 없어요. 2단계에서 사진을 선택해 주세요.'); return; }
+  state.busy = true;
+  showProcessing('ZIP 만드는 중…', 4, `${sel.length}장을 앨범 폴더에 담고 있어요.`);
+  try {
+    const { blob, name } = await buildZip();
+    const file = new File([blob], `${name}.zip`, { type: 'application/zip' });
+    lastZip = file;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name}.zip`;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    $('#shareZip').hidden = !canShareFile();
+    $('#nextAlbum').hidden = false;
+    $('#saveHint').textContent =
+      `'${name}.zip' (${fmtSize(blob.size)}) 을(를) 만들었어요. 아이폰 '파일' 앱이나 PC 다운로드 폴더에서 USB로 옮겨 주세요.`;
+    toast('ZIP 파일을 만들었어요');
+  } catch (e) {
+    console.error(e);
+    toast('ZIP을 만들지 못했어요. 사진 수를 줄여 다시 시도해 주세요.', 3200);
+  } finally {
+    state.busy = false;
+    hideProcessing();
+  }
+}
+
+async function shareZip() {
+  if (!lastZip) return;
+  try {
+    const data = { files: [lastZip], title: safeName(state.album), text: '앨범 스캐너로 정리한 사진' };
+    if (navigator.canShare && navigator.canShare({ files: [lastZip] })) await navigator.share(data);
+  } catch (e) { /* 사용자가 취소 */ }
+}
+
+/* ── 다음 앨범 ─────────────────────────────── */
+function nextAlbumName(name) {
+  const m = String(name).match(/(\d+)/);
+  if (!m) return `${name}_02`;
+  const digits = m[1];
+  const next = String(parseInt(digits, 10) + 1).padStart(digits.length, '0');
+  return name.slice(0, m.index) + next + name.slice(m.index + digits.length);
+}
+
+function finishAlbum() {
+  // 이번 앨범 지문을 기록 → 다음 앨범 사진과 겹치면 알려 줌
+  const entries = state.photos.map((p) => ({
+    phash: p.phash, dhash: p.dhash, sig: p.sig, albumName: p.albumName, pageNo: p.pageNo, idx: p.idx,
+  }));
+  state.history = state.history.concat(entries).slice(-6000);
+  saveHistory();
+
+  state.pages.forEach((pg) => {
+    if (pg.thumbUrl) URL.revokeObjectURL(pg.thumbUrl);
+    pg.photos.forEach(revokePhoto);
+  });
+  state.pages = [];
+  state.photos = [];
+  lastZip = null;
+  state.album = nextAlbumName(state.album);
+  saveSettings();
+  $('#albumName').value = state.album;
+  $('#nextAlbum').hidden = true;
+  $('#shareZip').hidden = true;
+  $('#saveHint').textContent = '내려받은 ZIP은 아이폰 파일 앱이나 PC 다운로드 폴더에 있어요. 다음 앨범 이름을 확인하고 페이지를 올려 주세요.';
+  renderPages();
+  renderReview();
+  setScreen(1);
+  toast(`다음은 '${state.album}' 차례예요`, 2800);
+}
+
+/* ── 라이트박스 ────────────────────────────── */
+function openLightbox(id) {
+  const p = findPhoto(id);
+  if (!p) return;
+  state.lightboxId = id;
+  state.showBefore = false;
+  $('#lightboxTitle').textContent = `${p.pageNo}페이지 ${p.idx}번 · ${p.w}×${p.h}`;
+  $('#lightboxImg').src = p.url;
+  $('#lightboxDup').textContent = p.dup ? `중복 의심 ${Math.round(p.dup.score * 100)}% · ${p.dup.label}` : '';
+  $('#toggleBefore').hidden = !p.urlOrig;
+  $('#toggleBefore').textContent = '보정 전 보기';
+  $('#lightbox').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  $('#lightbox').classList.remove('open');
+  document.body.style.overflow = '';
+  state.lightboxId = null;
+}
+
+function toggleBeforeAfter() {
+  const p = findPhoto(state.lightboxId);
+  if (!p || !p.urlOrig) return;
+  state.showBefore = !state.showBefore;
+  $('#lightboxImg').src = state.showBefore ? p.urlOrig : p.url;
+  $('#toggleBefore').textContent = state.showBefore ? '보정 후 보기' : '보정 전 보기';
+}
+
+/* ── 이벤트 연결 ───────────────────────────── */
+function bind() {
+  $('#btnCamera').addEventListener('click', () => $('#fileCamera').click());
+  $('#btnLibrary').addEventListener('click', () => $('#fileLibrary').click());
+
+  ['#fileCamera', '#fileLibrary'].forEach((sel) => {
+    $(sel).addEventListener('change', (e) => {
+      const files = e.target.files;
+      const copy = files ? Array.from(files) : [];
+      e.target.value = '';
+      if (copy.length) handleFiles(copy);
+    });
+  });
+
+  $('#albumName').addEventListener('input', (e) => {
+    state.album = e.target.value || '앨범_01';
+    state.photos.forEach((p) => { p.albumName = state.album; });
+    saveSettings();
+    if (state.screen === 3) renderSave();
+  });
+
+  const bindSwitch = (sel, key) => {
+    const el = $(sel);
+    el.checked = !!state.settings[key];
+    el.addEventListener('change', () => {
+      state.settings[key] = el.checked;
+      saveSettings();
+      updateSettingsState();
+      if (key === 'dedupe') { recomputeDuplicates(); renderReview(); }
+      if (key === 'enhance' && state.photos.length) {
+        toast('색 보정 설정은 새로 올리는 페이지부터 적용돼요');
+      }
+      if (state.screen === 2) renderReview();
+    });
+  };
+  bindSwitch('#optEnhance', 'enhance');
+  bindSwitch('#optDedupe', 'dedupe');
+  bindSwitch('#optHistory', 'history');
+
+  $('#optSensitivity').value = state.settings.sensitivity;
+  $('#optSensitivity').addEventListener('change', (e) => {
+    state.settings.sensitivity = e.target.value;
+    saveSettings();
+    updateSettingsState();
+  });
+
+  $('#clearAll').addEventListener('click', () => {
+    const btn = $('#clearAll');
+    if (Date.now() - state.clearArmed < 3000) {
+      state.clearArmed = 0;
+      state.pages.forEach((pg) => { if (pg.thumbUrl) URL.revokeObjectURL(pg.thumbUrl); pg.photos.forEach(revokePhoto); });
+      state.pages = [];
+      state.photos = [];
+      btn.textContent = '전부 지우기';
+      renderPages(); renderReview();
+      toast('목록을 비웠어요');
+      return;
+    }
+    state.clearArmed = Date.now();
+    btn.textContent = '한 번 더 누르면 지워져요';
+    setTimeout(() => { if (Date.now() - state.clearArmed >= 2900) btn.textContent = '전부 지우기'; }, 3100);
+  });
+
+  $('#pageList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act="del"]');
+    if (!btn) return;
+    removePage(btn.dataset.page);
+  });
+
+  $('#toReview').addEventListener('click', () => setScreen(2));
+  $('#backToStart').addEventListener('click', () => setScreen(1));
+  $('#toSave').addEventListener('click', () => { setScreen(3); });
+  $$('.step').forEach((b) => b.addEventListener('click', () => {
+    const n = Number(b.dataset.goto);
+    if (n === 1) return setScreen(1);
+    if (n === 2 && state.photos.length) return setScreen(2);
+    if (n === 3 && state.photos.length) return setScreen(3);
+    toast('먼저 사진을 올려 주세요');
+  }));
+
+  $('#selectAll').addEventListener('click', () => {
+    state.photos.forEach((p) => { p.sel = true; p.userTouched = true; });
+    renderReview();
+  });
+  $('#selectNone').addEventListener('click', () => {
+    state.photos.forEach((p) => { p.sel = false; p.userTouched = true; });
+    renderReview();
+  });
+  $('#unselectDup').addEventListener('click', () => {
+    state.photos.forEach((p) => { p.sel = !p.dup; p.userTouched = true; });
+    renderReview();
+  });
+
+  $('#reviewList').addEventListener('click', (e) => {
+    const view = e.target.closest('[data-act="view"]');
+    if (view) { openLightbox(view.dataset.photo); return; }
+    const re = e.target.closest('[data-act="reanalyze"]');
+    if (re) { reanalyzePage(re.dataset.page, false); return; }
+    const single = e.target.closest('[data-act="single"]');
+    if (single) { reanalyzePage(single.dataset.page, true); return; }
+  });
+
+  $('#reviewList').addEventListener('change', (e) => {
+    const input = e.target.closest('input[type="checkbox"]');
+    if (!input) return;
+    const card = e.target.closest('[data-photo]');
+    const p = findPhoto(card.dataset.photo);
+    if (!p) return;
+    p.sel = input.checked;
+    p.userTouched = true;
+    card.classList.toggle('is-on', p.sel);
+    card.classList.toggle('is-off', !p.sel);
+    const sel = state.photos.filter((x) => x.sel).length;
+    const dup = state.photos.filter((x) => x.dup).length;
+    $('#reviewSummary').textContent = `사진 ${state.photos.length}장 중 ${sel}장 담음 · 중복 의심 ${dup}장`;
+  });
+
+  $('#downloadZip').addEventListener('click', downloadZip);
+  $('#shareZip').addEventListener('click', shareZip);
+  $('#nextAlbum').addEventListener('click', finishAlbum);
+
+  $('#lightboxClose').addEventListener('click', closeLightbox);
+  $('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') closeLightbox(); });
+  $('#toggleBefore').addEventListener('click', toggleBeforeAfter);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.lightboxId) closeLightbox();
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (state.photos.length) { e.preventDefault(); e.returnValue = ''; }
+  });
+}
+
+/* ── 시작 ─────────────────────────────────── */
+function init() {
+  loadSettings();
+  $('#albumName').value = state.album;
+  bind();
+  updateSettingsState();
+  renderPages();
+  renderReview();
+  setScreen(1);
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (isIOS && !standalone) $('#iosHint').hidden = false;
+}
+
+init();
+
+// 테스트/디버그용: ?debug=1 로 열면 내부 상태를 볼 수 있습니다.
+if (new URLSearchParams(location.search).has('debug')) window.__albumState = state;

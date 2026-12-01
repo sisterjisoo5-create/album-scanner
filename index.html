@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>앨범 스캐너 · 40년 사진 앨범 정리</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="낡은 사진 앨범 페이지를 찍으면 사진을 낱장으로 분리해 앨범별 ZIP으로 저장합니다. 사진은 서버로 전송되지 않고 이 기기 안에서만 처리됩니다.">
+<meta name="theme-color" content="#faf6ef">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="앨범 스캐너">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">📷</span>
+      <div>
+        <h1>앨범 스캐너</h1>
+        <p class="brand-sub">40년 사진 앨범을 낱장으로</p>
+      </div>
+    </div>
+    <p class="privacy-pill" title="사진은 업로드되지 않습니다">🔒 서버 전송 없음</p>
+  </div>
+  <nav class="steps" aria-label="진행 단계">
+    <button class="step" data-goto="1"><b>1</b><span>사진 올리기</span></button>
+    <span class="step-line" aria-hidden="true"></span>
+    <button class="step" data-goto="2"><b>2</b><span>분리·중복 확인</span></button>
+    <span class="step-line" aria-hidden="true"></span>
+    <button class="step" data-goto="3"><b>3</b><span>ZIP 저장</span></button>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <!-- ① 사진 올리기 -->
+  <section id="screen-1" class="screen is-active" aria-labelledby="h1">
+    <p class="ios-hint" id="iosHint" hidden>
+      아이폰은 사파리의 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>를 누르면 앱처럼 열려요.
+    </p>
+    <div class="hero">
+      <h2 id="h1">앨범 한 장을 찍으면<br>사진을 <em>낱장으로</em> 나눠 드려요</h2>
+      <p class="hero-sub">한 페이지에 붙은 사진 1~4장을 자동으로 찾아 반듯하게 자르고, 중복은 걸러 냅니다.</p>
+    </div>
+
+    <div class="card">
+      <label class="field">
+        <span class="field-label">앨범 이름</span>
+        <input id="albumName" type="text" inputmode="text" autocomplete="off" placeholder="앨범_01_1986" maxlength="40">
+        <span class="field-hint">저장 폴더 이름이 됩니다. 나중에 바꿔도 괜찮아요.</span>
+      </label>
+    </div>
+
+    <div class="capture-card">
+      <button id="btnCamera" class="capture-btn primary">
+        <span class="capture-ico" aria-hidden="true">📸</span>
+        <span class="capture-txt"><b>카메라로 페이지 찍기</b><small>앨범을 펼쳐 한 장씩</small></span>
+      </button>
+      <button id="btnLibrary" class="capture-btn">
+        <span class="capture-ico" aria-hidden="true">🖼️</span>
+        <span class="capture-txt"><b>사진첩에서 고르기</b><small>여러 장 한 번에</small></span>
+      </button>
+    </div>
+
+    <details class="settings">
+      <summary>옵션 <span class="settings-state" id="settingsState"></span></summary>
+      <div class="settings-body">
+        <label class="switch-row">
+          <span><b>낡은 사진 색 보정</b><small>누런 톤·저대비를 자연스럽게 살립니다</small></span>
+          <input type="checkbox" id="optEnhance" checked>
+        </label>
+        <label class="switch-row">
+          <span><b>중복 사진 걸러내기</b><small>같거나 비슷한 사진을 자동으로 표시만 합니다</small></span>
+          <input type="checkbox" id="optDedupe" checked>
+        </label>
+        <label class="switch-row">
+          <span><b>이전에 스캔한 앨범과도 비교</b><small>이미 정리한 앨범의 사진과 겹치면 알려 드려요</small></span>
+          <input type="checkbox" id="optHistory" checked>
+        </label>
+        <div class="switch-row">
+          <span><b>자동 분리 감도</b><small>사진을 못 찾으면 '민감하게'로 바꿔 보세요</small></span>
+          <select id="optSensitivity" aria-label="자동 분리 감도">
+            <option value="normal">보통</option>
+            <option value="sensitive">민감하게</option>
+            <option value="strict">적게 (배경 무늬가 많을 때)</option>
+          </select>
+        </div>
+      </div>
+    </details>
+
+    <section class="pages-section" id="pagesSection" hidden>
+      <div class="section-head">
+        <h3>올린 페이지 <span id="pageCount" class="count">0</span></h3>
+        <button id="clearAll" class="link-btn danger">전부 지우기</button>
+      </div>
+      <p class="section-hint" id="pagesHint"></p>
+      <div id="pageList" class="page-list"></div>
+    </section>
+
+    <p class="notice">
+      사진은 브라우저 안에서만 처리되고 어디에도 업로드되지 않아요. 탭을 닫으면 작업 중인 목록이 사라지니, 한 앨범씩 ZIP으로 저장해 주세요.
+    </p>
+  </section>
+
+  <!-- ② 분리·중복 확인 -->
+  <section id="screen-2" class="screen" aria-labelledby="h2">
+    <div class="screen-head">
+      <h2 id="h2">분리 결과 확인</h2>
+      <p id="reviewSummary" class="screen-sub"></p>
+    </div>
+    <div class="toolbar">
+      <button id="selectAll" class="chip-btn">모두 선택</button>
+      <button id="selectNone" class="chip-btn">모두 해제</button>
+      <button id="unselectDup" class="chip-btn">중복만 빼기</button>
+    </div>
+    <p class="tip">중복 의심 사진은 자동으로 체크를 풀어 두었어요. 필요하면 다시 눌러 담으세요.</p>
+    <div id="reviewList" class="review-list"></div>
+  </section>
+
+  <!-- ③ ZIP 저장 -->
+  <section id="screen-3" class="screen" aria-labelledby="h3">
+    <div class="screen-head">
+      <h2 id="h3">USB에 담을 ZIP 만들기</h2>
+      <p class="screen-sub">앨범 폴더 안에 번호 순서로 사진이 들어갑니다.</p>
+    </div>
+
+    <div class="card summary-card">
+      <div class="summary-row"><span>앨범 이름</span><b id="sumAlbum">—</b></div>
+      <div class="summary-row"><span>사진</span><b id="sumCount">0장</b></div>
+      <div class="summary-row"><span>빼둔 사진</span><b id="sumExcluded">0장</b></div>
+      <div class="summary-row"><span>중복 의심</span><b id="sumDup">0장</b></div>
+      <div class="summary-row"><span>예상 용량</span><b id="sumSize">—</b></div>
+    </div>
+
+    <div class="card tree-card">
+      <p class="tree-title" id="treeTitle">앨범_01_1986.zip</p>
+      <pre class="tree" id="treeView"></pre>
+    </div>
+
+    <button id="downloadZip" class="big-btn">ZIP 내려받기</button>
+    <button id="shareZip" class="big-btn ghost" hidden>공유하기 (에어드롭·파일 앱)</button>
+    <p class="save-hint" id="saveHint">내려받은 파일은 아이폰 '파일' 앱이나 PC 다운로드 폴더에 저장됩니다. USB에 옮길 때는 폴더째 복사하세요.</p>
+
+    <button id="nextAlbum" class="next-album" hidden>이 앨범 마치고 다음 앨범 준비 →</button>
+  </section>
+
+</main>
+
+<!-- 하단 고정 동작 바 -->
+<div class="dock" id="dock1">
+  <button id="toReview" class="dock-btn" disabled>분리 결과 확인</button>
+</div>
+<div class="dock" id="dock2" hidden>
+  <button id="backToStart" class="dock-btn ghost">← 사진 더 올리기</button>
+  <button id="toSave" class="dock-btn">ZIP으로 저장</button>
+</div>
+
+<!-- 처리 중 오버레이 -->
+<div class="processing" id="processing" aria-live="polite">
+  <div class="processing-box">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="processingText">사진을 찾는 중…</p>
+    <div class="bar"><i id="processingBar"></i></div>
+    <p class="processing-sub" id="processingSub">처음 한 번은 인식 엔진을 준비하느라 조금 걸려요.</p>
+  </div>
+</div>
+
+<!-- 크게 보기 -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+  <div class="lightbox-inner">
+    <div class="lightbox-top">
+      <span id="lightboxTitle">사진</span>
+      <button id="lightboxClose" class="icon-btn" aria-label="닫기">✕</button>
+    </div>
+    <div class="lightbox-stage"><img id="lightboxImg" alt=""></div>
+    <div class="lightbox-bottom">
+      <button id="toggleBefore" class="chip-btn">보정 전 보기</button>
+      <span id="lightboxDup" class="dup-note"></span>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileLibrary" accept="image/*" multiple hidden>
+
+<script src="vendor/jszip.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
