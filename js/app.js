@@ -431,19 +431,28 @@ function revokeLookCache() {
 }
 
 function renderLookCards() {
+  if ($('#lookCount')) $('#lookCount').textContent = `${LOOKS.length}종`;
   $('#lookGrid').innerHTML = LOOKS.map((l) => {
     const on = state.settings.look === l.id;
     return `<button class="look-card ${on ? 'is-on' : ''}" data-look="${l.id}" role="radio" aria-checked="${on}" title="${esc(l.name)}">
-      <span class="look-thumb" style="--chip:${l.chip}"><img src="${lookCache.thumbs.get(l.id) || ''}" alt=""></span>
+      <span class="look-thumb" style="--chip:${l.chip}">
+        <img src="${lookCache.thumbs.get(l.id) || ''}" alt="">
+        <em class="look-era">${esc(l.era || '')}</em>
+      </span>
       <span class="look-name">${esc(l.title || l.name)}</span>
       <span class="look-sub">${esc(l.meta || l.sub)}</span>
     </button>`;
   }).join('');
 }
 
+function lookShort(id) {
+  const l = LOOKS.find((x) => x.id === id);
+  return l ? (l.short || l.name) : lookName(id);
+}
+
 function paintLook() {
   const id = state.settings.look;
-  $('#lookAfterTag').textContent = `적용 후 · ${lookName(id)}`;
+  $('#lookAfterTag').textContent = `적용 후 · ${lookShort(id)}`;
   if ($('#sumLook')) $('#sumLook').textContent = lookName(id);
   $('#lookBefore').src = lookCache.beforeUrl || '';
   const big = lookCache.big.get(id);

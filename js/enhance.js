@@ -332,11 +332,12 @@ export function enhanceCanvas(srcCanvas, opts = {}) {
    ③ 카메라·필름 룩
    ══════════════════════════════════════════════════════════════ */
 export const LOOKS = [
-  { id: 'original', name: '원본 그대로', title: '원본 그대로', meta: '자르기 + 빛반사 완화만', chip: '#c3bbad' },
-  { id: 'canon', name: 'Canon R5 II + 50mm F1.8', title: 'Canon R5 II', meta: '50mm F1.8 · 맑고 또렷', chip: '#a9c0cf' },
-  { id: 'ccd', name: 'CCD R · 빈티지 디카', title: 'CCD R', meta: '빈티지 디카 · 쨍한 발색', chip: '#8ec8c2' },
-  { id: 'fuji', name: 'Fujifilm · 90s 필름', title: 'Fujifilm', meta: '90s 필름 · 따뜻한 암부', chip: '#d7b98c' },
-  { id: 'leica', name: 'Leica M11 Monochrom', title: 'Leica M11', meta: 'Monochrom · 묵직한 흑백', chip: '#8b8781' },
+  { id: 'original', name: '원본 그대로', era: '원본', title: '원본 그대로', meta: '자르기 + 빛반사 완화만', short: '원본 그대로', chip: '#c3bbad' },
+  { id: 'leica', name: '70~80s · 흑백 인화 (Leica Monochrom)', era: '70–80s', title: '흑백 인화', meta: 'Leica Monochrom', short: '70~80s · 흑백 인화', chip: '#8b8781' },
+  { id: 'kodak', name: '80s · Kodak Gold 200', era: '80s', title: 'Kodak Gold 200', meta: '따뜻한 황금빛 가족앨범', short: '80s · Kodak Gold 200', chip: '#d7b267' },
+  { id: 'pana', name: '90s · Panasonic C-Print (Color 100)', era: '90s', title: 'Panasonic C-Print', meta: 'Color 100 · 차분한 인화지 톤', short: '90s · Panasonic C-Print', chip: '#a8bdb4' },
+  { id: 'ccd', name: '00s · CCD R 빈티지 디카', era: '00s', title: 'CCD R', meta: '빈티지 디카 · 쨍한 발색', short: '00s · CCD R', chip: '#8ec8c2' },
+  { id: 'canon', name: '현재 · Canon R5 II + 50mm F1.8', era: '지금', title: 'Canon R5 II', meta: '50mm F1.8 · 맑고 또렷', short: '지금 · Canon R5 II', chip: '#a9c0cf' },
 ];
 
 const LOOK_SPECS = {
@@ -360,16 +361,29 @@ const LOOK_SPECS = {
     grain: 1.6,
     vignette: 0.1,
   },
-  fuji: {
-    gain: [1.05, 1.006, 0.95],
-    curve: [0.08, 0.498, 0.985],
-    sat: 0.94,
-    shadowTint: [0.012, 0.02, 0.004],
-    highTint: [0.014, 0.006, -0.014],
+  // 80년대 가족앨범 — Kodak Gold 200: 따뜻한 황금빛, 살짝 뜬 암부, 고운 입자
+  kodak: {
+    gain: [1.058, 1.004, 0.898],
+    curve: [0.056, 0.5, 0.986],
+    sat: 1.09,
+    shadowTint: [0.022, 0.008, -0.012],
+    highTint: [0.014, 0.006, -0.022],
     sharpen: 0.3,
-    grain: 5.2,
+    grain: 4.6,
     vignette: 0.06,
   },
+  // 90년대 동네 사진관 C-Print 인화지 — 차분하고 살짝 푸른 암부, 부드러운 입자
+  pana: {
+    gain: [1.012, 1.0, 0.988],
+    curve: [0.05, 0.492, 0.975],
+    sat: 0.92,
+    shadowTint: [0.01, 0.006, 0.018],
+    highTint: [0.004, 0.002, 0.0],
+    sharpen: 0.25,
+    grain: 3.4,
+    vignette: 0.05,
+  },
+  // 70~80년대 흑백 인화 — 깊고 묵직한 계조
   leica: {
     mono: true,
     curve: [-0.014, 0.468, 0.996],

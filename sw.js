@@ -2,7 +2,7 @@
  *  · 평소에는 네트워크를 먼저 보고(새로 배포한 버전이 바로 반영되게),
  *    네트워크가 없을 때만 캐시로 응답한다.
  */
-const CACHE = 'album-scanner-v7';
+const CACHE = 'album-scanner-v8';
 const SHELL = [
   './',
   'index.html',
