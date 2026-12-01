@@ -72,6 +72,10 @@
       <summary>옵션 <span class="settings-state" id="settingsState"></span></summary>
       <div class="settings-body">
         <label class="switch-row">
+          <span><b>빛 반사(눈부심) 완화</b><small>비닐·실내등 때문에 하얗게 뜬 부분을 눌러 줍니다</small></span>
+          <input type="checkbox" id="optGlare" checked>
+        </label>
+        <label class="switch-row">
           <span><b>낡은 사진 색 보정</b><small>누런 톤·저대비를 자연스럽게 살립니다</small></span>
           <input type="checkbox" id="optEnhance" checked>
         </label>
@@ -130,11 +134,33 @@
       <p class="screen-sub">앨범 폴더 안에 번호 순서로 사진이 들어갑니다.</p>
     </div>
 
+    <section class="look-section" id="lookSection" hidden aria-labelledby="lookHead">
+      <div class="look-head">
+        <h3 id="lookHead">카메라 · 필름 룩</h3>
+        <span class="look-count">5종</span>
+      </div>
+      <p class="look-hint">마음에 드는 발색을 고르면 ZIP 안의 사진 전체에 입혀집니다.</p>
+
+      <div class="look-compare" id="lookCompare" style="aspect-ratio: 4 / 3">
+        <img id="lookBefore" class="lc-img" alt="룩 적용 전 사진">
+        <div class="lc-clip" id="lookClip"><img id="lookAfter" class="lc-img" alt="룩 적용 후 사진"></div>
+        <span class="lc-tag lc-left">적용 전</span>
+        <span class="lc-tag lc-right" id="lookAfterTag">적용 후</span>
+        <div class="lc-handle" id="lookHandle" aria-hidden="true"><i></i></div>
+      </div>
+      <input type="range" id="lookRange" class="look-range" min="0" max="100" value="55" step="1" aria-label="룩 적용 전후 비교">
+
+      <div class="look-grid" id="lookGrid" role="radiogroup" aria-label="카메라·필름 룩 5종"></div>
+      <p class="look-note" id="lookNote"></p>
+      <p class="look-tip">'색 보정' 옵션을 켜 두면 원본 그대로에도 옛 사진 색 복원이 함께 들어갑니다.</p>
+    </section>
+
     <div class="card summary-card">
       <div class="summary-row"><span>앨범 이름</span><b id="sumAlbum">—</b></div>
       <div class="summary-row"><span>사진</span><b id="sumCount">0장</b></div>
       <div class="summary-row"><span>빼둔 사진</span><b id="sumExcluded">0장</b></div>
       <div class="summary-row"><span>중복 의심</span><b id="sumDup">0장</b></div>
+      <div class="summary-row"><span>적용 룩</span><b id="sumLook">원본 그대로</b></div>
       <div class="summary-row"><span>예상 용량</span><b id="sumSize">—</b></div>
     </div>
 

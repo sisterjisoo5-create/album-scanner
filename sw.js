@@ -1,5 +1,5 @@
 /* 앨범 스캐너 서비스 워커 — 앱 껍데기와 라이브러리를 캐시해 오프라인에서도 실행 */
-const CACHE = 'album-scanner-v3';
+const CACHE = 'album-scanner-v5';
 const SHELL = [
   './',
   'index.html',

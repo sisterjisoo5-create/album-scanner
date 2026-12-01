@@ -3,7 +3,7 @@
  * ① 사진 올리기 → ② 분리·중복 확인 → ③ 앨범별 ZIP 저장
  */
 import { analyzePage } from './detect.js';
-import { enhanceCanvas } from './enhance.js';
+import { enhanceCanvas, reduceGlare, applyLook, LOOKS, lookName } from './enhance.js';
 import { hashCanvas, hashDistance, sigCorrelation } from './hash.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -24,7 +24,7 @@ const state = {
   screen: 1,
   pages: [],
   photos: [],
-  settings: { enhance: true, dedupe: true, history: true, sensitivity: 'normal' },
+  settings: { enhance: true, glare: true, dedupe: true, history: true, sensitivity: 'normal', look: 'original' },
   history: [],
   busy: false,
   lightboxId: null,
@@ -131,6 +131,8 @@ function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
     Object.assign(state.settings, s || {});
+    if (!LOOKS.some((l) => l.id === state.settings.look)) state.settings.look = 'original';
+    state.settings.glare = state.settings.glare !== false;
     const album = localStorage.getItem(LS_ALBUM);
     if (album) state.album = album;
     const h = JSON.parse(localStorage.getItem(LS_HISTORY) || '[]');
@@ -194,15 +196,17 @@ async function makePhoto(cropCanvas, page, idx) {
   if (w < 24 || h < 24) return null;
 
   const hash = hashCanvas(scaled);
-  const origBlob = await canvasToBlob(scaled, 'image/jpeg', 0.9);
+  const touching = !!(state.settings.glare || state.settings.enhance);
+  const origBlob = touching ? await canvasToBlob(scaled, 'image/jpeg', 0.9) : null;
 
-  let blob = origBlob;
-  let enhancedCanvas = null;
-  if (state.settings.enhance) {
-    enhancedCanvas = enhanceCanvas(scaled);
-    blob = await canvasToBlob(enhancedCanvas, 'image/jpeg', 0.92);
-  }
-  const thumbBlob = await canvasToBlob(makeThumb(enhancedCanvas || scaled), 'image/jpeg', 0.82);
+  // ① 빛 반사(글레어) 완화 → ② 낡은 사진 색 복원 → 이 캔버스가 '기본 사진'이 된다.
+  //    (룩은 ZIP을 만들 때 이 기본 사진 위에 입힌다)
+  let work = scaled;
+  if (state.settings.glare) work = reduceGlare(work);
+  if (state.settings.enhance) work = enhanceCanvas(work);
+
+  const blob = await canvasToBlob(work, 'image/jpeg', touching ? 0.92 : 0.9);
+  const thumbBlob = await canvasToBlob(makeThumb(work), 'image/jpeg', 0.82);
 
   const photo = {
     id: uid(),
@@ -211,9 +215,9 @@ async function makePhoto(cropCanvas, page, idx) {
     idx,
     w, h,
     blob,
-    blobOrig: state.settings.enhance ? origBlob : null,
+    blobOrig: origBlob,
     url: URL.createObjectURL(blob),
-    urlOrig: state.settings.enhance ? URL.createObjectURL(origBlob) : null,
+    urlOrig: origBlob ? URL.createObjectURL(origBlob) : null,
     thumbUrl: URL.createObjectURL(thumbBlob),
     phash: hash.phash,
     dhash: hash.dhash,
@@ -324,6 +328,7 @@ function setScreen(n) {
 
 function updateSettingsState() {
   const bits = [];
+  bits.push(state.settings.glare ? '빛반사 완화' : '빛반사 끔');
   bits.push(state.settings.enhance ? '색 보정' : '보정 없음');
   bits.push(state.settings.dedupe ? '중복 검사' : '중복 검사 없음');
   const label = { normal: '보통', sensitive: '민감', strict: '적게' }[state.settings.sensitivity] || '보통';
@@ -388,6 +393,127 @@ function renderReview() {
     </section>`).join('') || '<p class="empty">아직 사진이 없어요. 1단계에서 앨범 페이지를 올려 주세요.</p>';
 }
 
+/* ── 카메라·필름 룩 미리보기 ───────────────── */
+const lookCache = { key: '', base: null, photoId: null, thumbs: new Map(), big: new Map(), beforeUrl: '', token: 0 };
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('미리보기 이미지를 열지 못했어요'));
+    img.src = url;
+  });
+}
+
+function fitCanvas(source, maxSide) {
+  const k = Math.min(1, maxSide / Math.max(source.width, source.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(source.width * k));
+  c.height = Math.max(1, Math.round(source.height * k));
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function canvasToUrl(canvas, type = 'image/jpeg', quality = 0.86) {
+  return URL.createObjectURL(await canvasToBlob(canvas, type, quality));
+}
+
+function revokeLookCache() {
+  lookCache.thumbs.forEach((u) => URL.revokeObjectURL(u));
+  lookCache.big.forEach((u) => URL.revokeObjectURL(u));
+  lookCache.thumbs.clear();
+  lookCache.big.clear();
+  lookCache.base = null;
+  lookCache.key = '';
+  lookCache.beforeUrl = '';
+}
+
+function renderLookCards() {
+  $('#lookGrid').innerHTML = LOOKS.map((l) => {
+    const on = state.settings.look === l.id;
+    return `<button class="look-card ${on ? 'is-on' : ''}" data-look="${l.id}" role="radio" aria-checked="${on}" title="${esc(l.name)}">
+      <span class="look-thumb" style="--chip:${l.chip}"><img src="${lookCache.thumbs.get(l.id) || ''}" alt=""></span>
+      <span class="look-name">${esc(l.title || l.name)}</span>
+      <span class="look-sub">${esc(l.meta || l.sub)}</span>
+    </button>`;
+  }).join('');
+}
+
+function paintLook() {
+  const id = state.settings.look;
+  $('#lookAfterTag').textContent = `적용 후 · ${lookName(id)}`;
+  if ($('#sumLook')) $('#sumLook').textContent = lookName(id);
+  $('#lookBefore').src = lookCache.beforeUrl || '';
+  const big = lookCache.big.get(id);
+  $('#lookAfter').src = big || lookCache.beforeUrl || '';
+  $$('.look-card').forEach((c) => {
+    const on = c.dataset.look === id;
+    c.classList.toggle('is-on', on);
+    c.setAttribute('aria-checked', String(on));
+  });
+  const note = id === 'original'
+    ? '룩을 입히지 않고 자르기 · 빛반사 완화만 합니다.'
+    : `'${lookName(id)}' 룩이 ZIP 안의 사진 ${state.photos.filter((p) => p.sel).length}장 모두에 적용됩니다.`;
+  $('#lookNote').textContent = note;
+}
+
+async function ensureLookBig(id) {
+  if (!lookCache.base) return null;
+  if (lookCache.big.has(id)) return lookCache.big.get(id);
+  const url = await canvasToUrl(applyLook(lookCache.base, id), 'image/jpeg', 0.9);
+  lookCache.big.set(id, url);
+  return url;
+}
+
+async function buildLookPreview() {
+  const sec = $('#lookSection');
+  const rep = state.photos.find((p) => p.sel) || state.photos[0];
+  if (!rep) { sec.hidden = true; return; }
+  sec.hidden = false;
+
+  const key = [rep.id, rep.bytes, state.settings.glare, state.settings.enhance].join('|');
+  if (lookCache.key === key && lookCache.base) { paintLook(); return; }
+  if (lookCache.key !== key) revokeLookCache();
+  lookCache.key = key;
+  lookCache.photoId = rep.id;
+  lookCache.beforeUrl = rep.url;
+
+  const token = ++lookCache.token;
+  let img;
+  try { img = await loadImage(rep.url); } catch (e) { sec.hidden = true; return; }
+  if (token !== lookCache.token) { return; }
+  const base = fitCanvas(img, 680);
+  lookCache.base = base;
+  $('#lookCompare').style.aspectRatio = `${base.width} / ${base.height}`;
+
+  for (const l of LOOKS) {
+    if (token !== lookCache.token) return;
+    const small = fitCanvas(applyLook(base, l.id), 210);
+    const url = await canvasToUrl(small, 'image/jpeg', 0.82);
+    small.width = 0; small.height = 0;
+    lookCache.thumbs.set(l.id, url);
+    renderLookCards();
+  }
+  const big = await ensureLookBig(state.settings.look);
+  if (token !== lookCache.token) return;
+  if (big) $('#lookAfter').src = big;
+  paintLook();
+}
+
+function setLook(id) {
+  if (!LOOKS.some((l) => l.id === id)) return;
+  if (state.settings.look === id) return;
+  state.settings.look = id;
+  saveSettings();
+  if (lastZip) { lastZip = null; $('#shareZip').hidden = true; }
+  paintLook();
+  ensureLookBig(id).then((url) => {
+    if (url && state.settings.look === id) $('#lookAfter').src = url;
+  }).catch(() => {});
+}
+
 function renderSave() {
   const sel = state.photos.filter((p) => p.sel);
   const excluded = state.photos.length - sel.length;
@@ -410,6 +536,9 @@ function renderSave() {
   if (sel.length > max) lines.push(`  … 외 ${sel.length - max}장`);
   lines.push(`${name}_목록.csv`);
   $('#treeView').textContent = lines.join('\n');
+  $('#sumLook').textContent = lookName(state.settings.look);
+  renderLookCards();
+  buildLookPreview();
 }
 
 /* ── 페이지 조작 ───────────────────────────── */
@@ -507,17 +636,56 @@ function canShareFile() {
   } catch (e) { return false; }
 }
 
+async function blobToCanvas(blob) {
+  let bmp = null;
+  try { bmp = await createImageBitmap(blob); } catch (e) { bmp = null; }
+  if (!bmp) {
+    const url = URL.createObjectURL(blob);
+    const img = await loadImage(url);
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    c.getContext('2d').drawImage(img, 0, 0);
+    URL.revokeObjectURL(url);
+    return c;
+  }
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  if (bmp.close) bmp.close();
+  return c;
+}
+
+const csvCell = (v) => {
+  const s = String(v == null ? '' : v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
 async function buildZip() {
   const sel = state.photos.filter((p) => p.sel);
   const name = safeName(state.album);
+  const look = state.settings.look;
   const zip = new JSZip();
   const folder = zip.folder(name);
-  const rows = ['번호,파일명,원본 페이지,크기(px),중복 의심'];
-  sel.forEach((p, i) => {
+  const rows = ['번호,파일명,원본 페이지,크기(px),중복 의심,적용 룩'];
+  for (let i = 0; i < sel.length; i++) {
+    const p = sel[i];
     const fn = String(i + 1).padStart(3, '0') + '.jpg';
-    folder.file(fn, p.blob);
-    rows.push([i + 1, fn, `${p.pageNo}페이지`, `${p.w}x${p.h}`, p.dup ? `의심 ${Math.round(p.dup.score * 100)}%` : ''].join(','));
-  });
+    let blob = p.blob;
+    if (look !== 'original') {
+      setProcessing(`'${lookName(look)}' 룩 입히는 중… ${i + 1}/${sel.length}`, (i / Math.max(1, sel.length)) * 88);
+      const base = await blobToCanvas(p.blob);
+      const graded = applyLook(base, look);
+      blob = await canvasToBlob(graded, 'image/jpeg', 0.92);
+      base.width = 0; base.height = 0;
+      graded.width = 0; graded.height = 0;
+    }
+    folder.file(fn, blob);
+    rows.push([
+      i + 1, fn, `${p.pageNo}페이지`, `${p.w}x${p.h}`,
+      p.dup ? `의심 ${Math.round(p.dup.score * 100)}%` : '',
+      csvCell(lookName(look)),
+    ].join(','));
+  }
   zip.file(`${name}_목록.csv`, '\ufeff' + rows.join('\r\n'));
   return zip.generateAsync({ type: 'blob', compression: 'STORE' }, (m) => {
     setProcessing(`ZIP 만드는 중… ${Math.round(m.percent)}%`, m.percent);
@@ -546,7 +714,7 @@ async function downloadZip() {
     $('#shareZip').hidden = !canShareFile();
     $('#nextAlbum').hidden = false;
     $('#saveHint').textContent =
-      `'${name}.zip' (${fmtSize(blob.size)}) 을(를) 만들었어요. 아이폰 '파일' 앱이나 PC 다운로드 폴더에서 USB로 옮겨 주세요.`;
+      `'${name}.zip' (${fmtSize(blob.size)}) 을(를) 만들었어요. ${state.settings.look === 'original' ? '' : `룩 '${lookName(state.settings.look)}' 적용. `}아이폰 '파일' 앱이나 PC 다운로드 폴더에서 USB로 옮겨 주세요.`;
     toast('ZIP 파일을 만들었어요');
   } catch (e) {
     console.error(e);
@@ -589,6 +757,8 @@ function finishAlbum() {
   state.pages = [];
   state.photos = [];
   lastZip = null;
+  revokeLookCache();
+  renderLookCards();
   state.album = nextAlbumName(state.album);
   saveSettings();
   $('#albumName').value = state.album;
@@ -659,12 +829,14 @@ function bind() {
       saveSettings();
       updateSettingsState();
       if (key === 'dedupe') { recomputeDuplicates(); renderReview(); }
-      if (key === 'enhance' && state.photos.length) {
-        toast('색 보정 설정은 새로 올리는 페이지부터 적용돼요');
+      if ((key === 'enhance' || key === 'glare') && state.photos.length) {
+        toast('보정 설정은 새로 올리는 페이지부터 적용돼요');
       }
       if (state.screen === 2) renderReview();
+      if (state.screen === 3) { revokeLookCache(); buildLookPreview(); }
     });
   };
+  bindSwitch('#optGlare', 'glare');
   bindSwitch('#optEnhance', 'enhance');
   bindSwitch('#optDedupe', 'dedupe');
   bindSwitch('#optHistory', 'history');
@@ -683,6 +855,8 @@ function bind() {
       state.pages.forEach((pg) => { if (pg.thumbUrl) URL.revokeObjectURL(pg.thumbUrl); pg.photos.forEach(revokePhoto); });
       state.pages = [];
       state.photos = [];
+      lastZip = null;
+      revokeLookCache();
       btn.textContent = '전부 지우기';
       renderPages(); renderReview();
       toast('목록을 비웠어요');
@@ -751,6 +925,18 @@ function bind() {
   $('#shareZip').addEventListener('click', shareZip);
   $('#nextAlbum').addEventListener('click', finishAlbum);
 
+  // 룩 카드 · 전후 비교 슬라이더
+  $('#lookGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-look]');
+    if (card) setLook(card.dataset.look);
+  });
+  const setSplit = (v) => {
+    $('#lookClip').style.clipPath = `inset(0 0 0 ${v}%)`;
+    $('#lookHandle').style.left = `${v}%`;
+  };
+  $('#lookRange').addEventListener('input', (e) => setSplit(Number(e.target.value)));
+  setSplit(Number($('#lookRange').value) || 55);
+
   $('#lightboxClose').addEventListener('click', closeLightbox);
   $('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') closeLightbox(); });
   $('#toggleBefore').addEventListener('click', toggleBeforeAfter);
@@ -785,4 +971,7 @@ function init() {
 init();
 
 // 테스트/디버그용: ?debug=1 로 열면 내부 상태를 볼 수 있습니다.
-if (new URLSearchParams(location.search).has('debug')) window.__albumState = state;
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__albumState = state;
+  window.__albumFx = { enhanceCanvas, reduceGlare, applyLook, LOOKS };
+}
