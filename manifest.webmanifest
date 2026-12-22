@@ -1,6 +1,6 @@
 {
-  "name": "알부스 — 실물 앨범 스캐너",
-  "short_name": "알부스",
+  "name": "ARCA · 아르카",
+  "short_name": "ARCA",
   "description": "실물 사진 앨범을 낱장으로 분리하고 반사광을 완화해 고화질 ZIP으로 저장합니다. 사진은 기기 밖으로 나가지 않습니다.",
   "id": "./",
   "start_url": "./",
@@ -11,8 +11,8 @@
     "minimal-ui"
   ],
   "orientation": "any",
-  "background_color": "#141416",
-  "theme_color": "#141416",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FF5429",
   "lang": "ko",
   "dir": "ltr",
   "categories": [
@@ -21,6 +21,12 @@
     "utilities"
   ],
   "icons": [
+    {
+      "src": "icons/arca.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "icons/icon-192.png",
       "sizes": "192x192",

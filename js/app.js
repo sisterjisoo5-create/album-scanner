@@ -1,5 +1,5 @@
 /**
- * 알부스 — 앱 로직
+ * 아르카(ARCA) — 앱 로직
  * ① 사진 올리기 → ② 분리·중복 확인 → ③ 앨범별 ZIP 저장
  */
 import { analyzePage } from './detect.js';
@@ -435,8 +435,9 @@ function updateDock() {
   const has = state.photos.length > 0;
   document.body.classList.toggle('has-photos', has);
   document.body.classList.toggle('no-photos', !has);
-  $('#dock1').hidden = !(state.screen === 1 && has);
-  $('#dock2').hidden = state.screen !== 2;
+  const inChannel = document.body.classList.contains('channel-home') || document.body.classList.contains('film-open');
+  $('#dock1').hidden = inChannel || !(state.screen === 1 && has);
+  $('#dock2').hidden = inChannel || state.screen !== 2;
   document.body.classList.toggle('has-dock', !$('#dock1').hidden || !$('#dock2').hidden);
 }
 function setScreen(n) {
@@ -940,7 +941,7 @@ async function downloadZip() {
 async function shareZip() {
   if (!lastZip) return;
   try {
-    const data = { files: [lastZip], title: safeName(state.album), text: '알부스로 정리한 사진' };
+    const data = { files: [lastZip], title: safeName(state.album), text: '아르카로 정리한 사진' };
     if (navigator.canShare && navigator.canShare({ files: [lastZip] })) await navigator.share(data);
   } catch (e) { /* 사용자가 취소 */ }
 }
@@ -1106,8 +1107,8 @@ function renderHomePreview() {
   $('#compareBefore').hidden = false;
   $('#compareClip').hidden = false;
   if (!has) {
-    $('#compareBefore').src = (window.ALBUS_SAMPLE_PHOTO || '');
-    $('#compareAfter').src = (window.ALBUS_SAMPLE_PHOTO || '');
+    $('#compareBefore').src = (window.ARCA_SAMPLE_PHOTO || '');
+    $('#compareAfter').src = (window.ARCA_SAMPLE_PHOTO || '');
     $('#previewStatus').textContent = '자동 앨범 영역 감지 · AI 반사 제거 활성화됨';
   }
   if (has) {
@@ -1122,7 +1123,7 @@ function renderHomeLookBar() {
   const rep = state.photos.find((p) => p.sel) || state.photos[0];
   $('#homeLookBar').innerHTML = LOOKS.map((l) => {
     const on = state.settings.look === l.id;
-    const thumb = lookCache.thumbs.get(l.id) || (rep ? rep.thumbUrl : (window.ALBUS_SAMPLE_PHOTO || ''));
+    const thumb = lookCache.thumbs.get(l.id) || (rep ? rep.thumbUrl : (window.ARCA_SAMPLE_PHOTO || ''));
     return `<button class="home-look ${on ? 'is-on' : ''}" data-home-look="${l.id}" role="radio" aria-checked="${on}" title="${esc(l.name)}">
       <span class="home-look-thumb" style="--chip:${l.chip || '#6b5a43'}">${thumb ? `<img src="${thumb}" alt="" style="filter:${LOOK_FILTER[l.id] || 'none'}">` : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg>'}</span>
       <span class="home-look-label">${esc(l.bar || l.short || l.name)}</span></button>`;
@@ -1298,7 +1299,7 @@ async function applyCropEditor() {
 }
 
 /* ── IndexedDB 이어하기 임시 저장 (기기 내에만) ── */
-const IDB_NAME = 'albus-session';
+const IDB_NAME = 'albus-session'; // 내부 저장소 이름: 기존 이어하기 세션 보존용으로 유지
 let saveTimer = 0;
 function idbOpen() {
   return new Promise((resolve, reject) => {
@@ -1408,8 +1409,85 @@ async function restoreSession() {
 }
 
 
+
+/* ── 아르카 3채널 홈 · 감성필름 색감 ────────── */
+function showChannelHome() {
+  document.body.classList.add('channel-home');
+  document.body.classList.remove('film-open');
+  $('#filmScreen').hidden = true;
+  updateDock();
+  window.scrollTo(0, 0);
+}
+function enterChannel(channel) {
+  if (channel === 'film') {
+    document.body.classList.remove('channel-home');
+    document.body.classList.add('film-open');
+    $('#filmScreen').hidden = false;
+    renderFilmScreen();
+    updateDock();
+    window.scrollTo(0, 0);
+    return;
+  }
+  const mode = channel === 'phone' ? 'phone' : 'album';
+  if (mode !== state.mode && state.photos.length) {
+    // 올린 사진이 있으면 모드 전환이 막히므로, 현재 모드 화면으로만 들어간다
+    setMode(mode);
+    if (state.mode !== mode) return;
+  } else if (mode !== state.mode) {
+    setMode(mode);
+  }
+  document.body.classList.remove('channel-home', 'film-open');
+  $('#filmScreen').hidden = true;
+  setScreen(1);
+}
+function renderFilmScreen() {
+  const rep = state.photos.find((p) => p.sel) || state.photos[0];
+  const src = rep ? (rep.urlOrig || rep.url) : (window.ARCA_SAMPLE_PHOTO || '');
+  $('#filmBefore').src = src;
+  $('#filmAfter').src = src;
+  paintFilmLook();
+  $('#filmGrid').innerHTML = LOOKS.map((l) => {
+    const on = state.settings.look === l.id;
+    const thumb = lookCache.thumbs.get(l.id) || (rep ? rep.thumbUrl : (window.ARCA_SAMPLE_PHOTO || ''));
+    return `<button class="look-card film-card ${on ? 'is-on' : ''}" data-film-look="${l.id}" role="radio" aria-checked="${on}" title="${esc(l.name)}">
+      <span class="look-thumb" style="--chip:${l.chip || '#6b5a43'}">${thumb ? `<img src="${thumb}" alt="" style="filter:${LOOK_FILTER[l.id] || 'none'}">` : ''}<em class="look-era">${esc(l.era || '')}</em></span>
+      <span class="look-name">${esc(l.title || l.name)}</span>
+      <span class="look-sub">${esc(l.meta || l.sub || '')}</span></button>`;
+  }).join('');
+}
+function paintFilmLook() {
+  const id = state.settings.look;
+  $('#filmAfter').style.filter = LOOK_FILTER[id] || 'none';
+  $('#filmAfterTag').textContent = `적용 후 · ${lookShort(id)}`;
+  $('#filmNote').textContent = id === 'original'
+    ? '원본 그대로 저장돼요. 다른 룩을 고르면 저장할 사진 전체에 입혀집니다.'
+    : `'${lookName(id)}' 룩이 저장할 사진 전체에 입혀져요.`;
+  $$('[data-film-look]').forEach((c) => {
+    const on = c.dataset.filmLook === id;
+    c.classList.toggle('is-on', on);
+    c.setAttribute('aria-checked', String(on));
+  });
+}
+function setFilmSplit(v) {
+  const x = clamp(v, 0, 100);
+  $('#filmClip').style.clipPath = `inset(0 0 0 ${x}%)`;
+  $('#filmHandle').style.left = `${x}%`;
+}
+
 /* ── 이벤트 연결 ───────────────────────────── */
 function bind() {
+  $$('[data-channel]').forEach((b) => b.addEventListener('click', () => enterChannel(b.dataset.channel)));
+  $$('[data-go-home]').forEach((b) => b.addEventListener('click', showChannelHome));
+  $('#btnChannelHome').addEventListener('click', showChannelHome);
+  $('#filmGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-film-look]');
+    if (!card) return;
+    setLook(card.dataset.filmLook);
+    paintFilmLook();
+    renderHomeLookBar();
+  });
+  $('#filmRange').addEventListener('input', (e) => setFilmSplit(Number(e.target.value)));
+  setFilmSplit(Number($('#filmRange').value) || 55);
   $$('.mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#btnCamera').addEventListener('click', () => (isPhoneMode() ? $('#fileLibrary') : $('#fileCamera')).click());
   $('#btnUsb').addEventListener('click', () => {
@@ -1619,6 +1697,7 @@ function init() {
   renderPages();
   renderReview();
   setScreen(1);
+  showChannelHome();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

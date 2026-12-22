@@ -1,4 +1,4 @@
-/* 알부스 — 다크룸 프로 */
+/* 아르카(ARCA) — 3채널 홈 + 다크룸 프로 */
 :root{--bg:#141416;--card:#1E1E22;--card2:#232329;--line:#2C2C32;--gold:#E5B35A;--gold-dark:#1b160c;--text:#F5F5F7;--muted:#A1A1AA;--danger:#ff8a7a;--radius:18px;--safe-b:env(safe-area-inset-bottom,0px);--dock-h:84px}
 *{box-sizing:border-box}[hidden]{display:none!important}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",system-ui,sans-serif;font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;padding-bottom:calc(var(--dock-h) + var(--safe-b) + 12px)}
@@ -214,3 +214,60 @@ body:has(#iosHint:not([hidden])) .compare{height:clamp(236px,34dvh,300px)}
 #compareBefore{filter:brightness(1.08) contrast(.88) saturate(.82)}
 .compare-glare{position:absolute;top:42px;left:18px;width:50%;height:calc(100% - 60px);z-index:2;pointer-events:none;border-radius:14px 0 0 14px;background:linear-gradient(112deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.16) 28%,transparent 52%),linear-gradient(160deg,transparent 55%,rgba(255,255,255,.20) 78%,transparent 92%);mix-blend-mode:screen}
 .compare-clip{z-index:3}
+
+/* ── 아르카 3채널 홈 (화이트 미니멀) · 감성필름 색감 ── */
+:root{--coral:#FF5429}
+.channel-home-screen{display:none}
+body.channel-home{background:#FFFFFF;color:#191919;padding-bottom:0}
+body.channel-home .channel-home-screen{display:block}
+body.channel-home .topbar,body.channel-home .wrap,body.channel-home .dock{display:none!important}
+body.film-open .topbar,body.film-open .wrap,body.film-open .dock{display:none!important}
+.ch-inner{max-width:640px;margin:0 auto;padding:calc(28px + env(safe-area-inset-top,0px)) 20px calc(28px + var(--safe-b))}
+.ch-head{display:flex;align-items:center;gap:14px;margin-bottom:30px}
+.ch-mark{display:inline-flex;flex:none;line-height:0}
+.ch-title{flex:1;min-width:0}
+.ch-title h1{font-size:32px;font-weight:850;letter-spacing:-.04em;line-height:1.05;color:#191919}
+.ch-title h1 span{color:var(--coral);font-size:22px;letter-spacing:.02em}
+.ch-title p{margin-top:5px;color:#767676;font-size:15px;line-height:1.35}
+.ch-pill{display:inline-flex;align-items:center;gap:5px;flex:none;line-height:1;padding:0 12px;min-height:34px;border-radius:999px;background:#FFF1EC;color:var(--coral);font-size:13.5px;font-weight:800}
+.ch-cards{display:grid;gap:14px}
+.ch-card{display:flex;align-items:center;gap:16px;width:100%;min-height:104px;padding:20px;text-align:left;background:#F7F7F5;border:1px solid #ECECE8;border-radius:22px;cursor:pointer;line-height:1.3}
+.ch-card:active{transform:scale(.99);border-color:rgba(255,84,41,.45)}
+.ch-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:58px;height:58px;border-radius:18px;background:#FFFFFF;color:var(--coral);border:1px solid #F0E9E4}
+.ch-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.ch-txt b{font-size:21px;font-weight:850;letter-spacing:-.02em;color:#191919;line-height:1.15}
+.ch-txt small{font-size:14.5px;color:#767676;line-height:1.4}
+.ch-go{display:inline-flex;flex:none;color:#C4C4C0}
+.ch-note{margin-top:26px;text-align:center;color:#9A9A96;font-size:14px}
+/* 안쪽 화면 홈 뒤로가기 · 브랜드 마크 */
+.home-back{display:inline-flex;align-items:center;justify-content:center;gap:2px;min-height:48px;padding:0 12px 0 6px;background:transparent;border:1px solid var(--line);border-radius:13px;color:var(--text);font-size:15px;font-weight:800;cursor:pointer;line-height:1;flex:none}
+.brand-mark{display:inline-flex;flex:none;line-height:0}
+.brand-en{color:var(--coral);font-size:17px;letter-spacing:.03em}
+@media(max-width:430px){.brand h1{font-size:23px}.privacy-pill{display:none}.brand-mark svg{width:30px;height:30px}}
+/* 감성필름 색감 (다크룸 유지) */
+.film-screen{background:var(--bg);color:var(--text);min-height:100dvh}
+.film-inner{max-width:880px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(20px + var(--safe-b))}
+.film-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.film-head h2{font-size:27px;letter-spacing:-.03em;line-height:1.15}
+.film-head p{color:var(--muted);font-size:14.5px;margin-top:4px;line-height:1.4}
+.film-compare{position:relative;border-radius:20px;overflow:hidden;background:#101012;border:1px solid var(--line);height:clamp(280px,42dvh,400px)}
+.film-compare>img,.film-clip img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.film-clip{position:absolute;inset:0;clip-path:inset(0 0 0 55%);z-index:2}
+.film-compare .lc-tag{z-index:4}
+.film-compare .lc-handle{z-index:5;left:55%}
+.film-range{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;z-index:6;margin:0}
+.preset-group{margin-top:18px}
+.preset-group-title{font-size:17px;font-weight:850;margin-bottom:10px}
+.film-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.film-card{flex:none;min-height:118px;width:100%}
+.film-note{color:var(--muted);font-size:14.5px;margin-top:12px;line-height:1.45}
+.film-actions{display:grid;gap:10px;margin-top:16px}
+@media(max-width:430px){.film-grid{grid-template-columns:repeat(2,1fr)}}
+/* 반사광 전/후 대비 강화 */
+#compareBefore{filter:brightness(1.16) contrast(.80) saturate(.62)}
+#compareAfter{filter:brightness(1.0) contrast(1.06) saturate(1.08)}
+.compare-glare{background:linear-gradient(112deg,rgba(255,255,255,.58) 0%,rgba(255,255,255,.24) 30%,transparent 55%),linear-gradient(160deg,transparent 52%,rgba(255,255,255,.30) 78%,transparent 94%)}
+.compare-handle{width:4px;margin-left:-2px;box-shadow:0 0 0 1px rgba(20,20,22,.55),0 0 18px rgba(0,0,0,.5)}
+.compare-handle span{border:3px solid #141416}
+.compare-tag{background:rgba(12,12,14,.88);border-color:rgba(255,255,255,.28)}
+.compare-tag.right{color:var(--gold);border-color:rgba(229,179,90,.55)}
