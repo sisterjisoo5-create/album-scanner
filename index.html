@@ -59,13 +59,14 @@
     <section class="preview-card" aria-label="반사광 제거 전후 비교">
       <p class="preview-status" id="previewStatus">자동 앨범 영역 감지 · AI 반사 제거 활성화됨</p>
       <div class="compare" id="homeCompare">
-        <div class="compare-empty" id="compareEmpty">
+        <div class="compare-empty" id="compareEmpty" hidden>
           <span class="compare-empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg></span>
           <b id="heroTitle">앨범 페이지를 찍어 주세요</b>
           <span id="heroSub">사진을 자동으로 찾아 낱장으로 나눠 드려요</span>
         </div>
-        <img id="compareBefore" class="compare-img" alt="반사광 제거 전 사진" hidden>
-        <div class="compare-clip" id="compareClip" hidden><img id="compareAfter" class="compare-img" alt="반사광 제거 후 사진"></div>
+        <img id="compareBefore" class="compare-img" alt="반사광 제거 전 가족사진 샘플">
+        <div class="compare-glare" id="compareGlare" aria-hidden="true"></div>
+        <div class="compare-clip" id="compareClip"><img id="compareAfter" class="compare-img" alt="반사광 제거 후 가족사진 샘플"></div>
         <span class="compare-tag left"><svg class="ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/><path d="m3 3 18 18"/></svg><span>반사광 제거 전</span></span>
         <span class="compare-tag right"><span>반사광 제거 후</span></span>
         <span class="corner tl" aria-hidden="true"></span><span class="corner tr" aria-hidden="true"></span>
@@ -269,6 +270,7 @@
 <input type="file" id="fileLibrary" accept="image/*" multiple hidden>
 
 <script src="vendor/jszip.min.js"></script>
+<script src="js/sample-photo.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

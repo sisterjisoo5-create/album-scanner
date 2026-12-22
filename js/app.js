@@ -1096,14 +1096,20 @@ function setCompareSplit(v) {
   const x = clamp(v, 0, 100);
   $('#compareClip').style.clipPath = `inset(0 0 0 ${x}%)`;
   $('#compareHandle').style.left = `${x}%`;
+  const glare = $('#compareGlare'); if (glare) glare.style.width = `${x}%`;
   if (Number($('#compareRange').value) !== x) $('#compareRange').value = x;
 }
 function renderHomePreview() {
   const rep = state.photos.find((p) => p.sel) || state.photos[0];
   const has = !!rep;
-  $('#compareEmpty').hidden = has;
-  $('#compareBefore').hidden = !has;
-  $('#compareClip').hidden = !has;
+  $('#compareEmpty').hidden = true;
+  $('#compareBefore').hidden = false;
+  $('#compareClip').hidden = false;
+  if (!has) {
+    $('#compareBefore').src = (window.ALBUS_SAMPLE_PHOTO || '');
+    $('#compareAfter').src = (window.ALBUS_SAMPLE_PHOTO || '');
+    $('#previewStatus').textContent = '자동 앨범 영역 감지 · AI 반사 제거 활성화됨';
+  }
   if (has) {
     $('#compareBefore').src = rep.urlOrig || rep.url;
     $('#compareAfter').src = rep.url;
@@ -1116,7 +1122,7 @@ function renderHomeLookBar() {
   const rep = state.photos.find((p) => p.sel) || state.photos[0];
   $('#homeLookBar').innerHTML = LOOKS.map((l) => {
     const on = state.settings.look === l.id;
-    const thumb = lookCache.thumbs.get(l.id) || (rep ? rep.thumbUrl : '');
+    const thumb = lookCache.thumbs.get(l.id) || (rep ? rep.thumbUrl : (window.ALBUS_SAMPLE_PHOTO || ''));
     return `<button class="home-look ${on ? 'is-on' : ''}" data-home-look="${l.id}" role="radio" aria-checked="${on}" title="${esc(l.name)}">
       <span class="home-look-thumb" style="--chip:${l.chip || '#6b5a43'}">${thumb ? `<img src="${thumb}" alt="" style="filter:${LOOK_FILTER[l.id] || 'none'}">` : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg>'}</span>
       <span class="home-look-label">${esc(l.bar || l.short || l.name)}</span></button>`;
