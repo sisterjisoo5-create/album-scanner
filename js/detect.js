@@ -1,9 +1,12 @@
 /**
  * detect.js — 앨범 페이지에서 사진(직사각형)을 찾아 반듯하게 잘라 냅니다.
  * 외부 라이브러리 없이 브라우저 안에서만 도는 순수 JS 비전 엔진:
- *   그레이스케일 → 가우시안 → Sobel 경사 + 비최대억제 + 히스테리시스 → 연결요소
+ *   그레이스케일 → 조명 평탄화(그림자·반사 완화, shadow.js) → 가우시안
+ *   → Sobel 경사 + 비최대억제 + 히스테리시스 → 연결요소
  *   → 볼록껍질 → 최소 넓이 사각형 → 네 변 정밀 재적합(원근 보정) → 원근 변환 크롭
  */
+
+import { flattenIllumination } from './shadow.js';
 
 /* ── 준비 (엔진은 즉시 사용 가능) ─────────────── */
 export function prepareEngine() {
@@ -561,10 +564,12 @@ export function analyzePage(canvas, { sensitivity = 'normal' } = {}) {
   fctx.drawImage(canvas, 0, 0);
   const fullData = fctx.getImageData(0, 0, W, H).data;
 
-  // 감지용 축소 그레이
+  // 감지용 축소 그레이 — 조명 평탄화는 이 감지 그레이에만 적용하고
+  // 크롭 원본 픽셀(fullData)은 건드리지 않는다
   const detSide = 1000;
   const base = grayFromCanvas(canvas, detSide);
-  const blurred = blur5(base.gray, base.w, base.h);
+  const flattened = flattenIllumination(base.gray, base.w, base.h);
+  const blurred = blur5(flattened, base.w, base.h);
 
   const cands = [];
   for (const [lo, hi, dil] of PRESETS[sensitivity] || PRESETS.normal) {

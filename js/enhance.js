@@ -333,12 +333,12 @@ export function enhanceCanvas(srcCanvas, opts = {}) {
    ③ 카메라·필름 룩
    ══════════════════════════════════════════════════════════════ */
 export const LOOKS = [
-  { id: 'original', name: '원본 그대로', era: '원본', title: '원본 그대로', meta: '자르기 + 빛반사 완화만', short: '원본 그대로', chip: '#c3bbad' },
-  { id: 'leica', name: '70~80s · 흑백 인화 (Leica Monochrom)', era: '70–80s', title: '흑백 인화', meta: 'Leica Monochrom', short: '70~80s · 흑백 인화', chip: '#8b8781' },
-  { id: 'kodak', name: '80s · Kodak Gold 200', era: '80s', title: 'Kodak Gold 200', meta: '따뜻한 황금빛 가족앨범', short: '80s · Kodak Gold 200', chip: '#d7b267' },
-  { id: 'pana', name: '90s · Panasonic C-Print (Color 100)', era: '90s', title: 'Panasonic C-Print', meta: 'Color 100 · 차분한 인화지 톤', short: '90s · Panasonic C-Print', chip: '#a8bdb4' },
-  { id: 'ccd', name: '00s · CCD R 빈티지 디카', era: '00s', title: 'CCD R', meta: '빈티지 디카 · 쨍한 발색', short: '00s · CCD R', chip: '#8ec8c2' },
-  { id: 'canon', name: '현재 · Canon R5 II + 50mm F1.8', era: '지금', title: 'Canon R5 II', meta: '50mm F1.8 · 맑고 또렷', short: '지금 · Canon R5 II', chip: '#a9c0cf' },
+  { id: 'original', name: '원본 그대로', era: '원본', title: '원본 그대로', meta: '자르기 + 빛반사 완화만', short: '원본 그대로', bar: '원본', chip: '#c3bbad' },
+  { id: 'leica', name: '70~80s · 흑백 인화 (Leica Monochrom)', era: '70–80s', title: '흑백 인화', meta: 'Leica Monochrom', short: '70~80s · 흑백 인화', bar: '70s 흑백', chip: '#8b8781' },
+  { id: 'kodak', name: '80s · Kodak Gold 200', era: '80s', title: 'Kodak Gold 200', meta: '따뜻한 황금빛 가족앨범', short: '80s · Kodak Gold 200', bar: '80s 코닥', chip: '#d7b267' },
+  { id: 'pana', name: '90s · Panasonic C-Print (Color 100)', era: '90s', title: 'Panasonic C-Print', meta: 'Color 100 · 차분한 인화지 톤', short: '90s · Panasonic C-Print', bar: '90s 필름', chip: '#a8bdb4' },
+  { id: 'ccd', name: '00s · CCD R 빈티지 디카', era: '00s', title: 'CCD R', meta: '빈티지 디카 · 쨍한 발색', short: '00s · CCD R', bar: '00s CCD', chip: '#8ec8c2' },
+  { id: 'canon', name: '현재 · Canon R5 II + 50mm F1.8', era: '지금', title: 'Canon R5 II', meta: '50mm F1.8 · 맑고 또렷', short: '지금 · Canon R5 II', bar: 'R5 II', chip: '#a9c0cf' },
 ];
 
 const LOOK_SPECS = {

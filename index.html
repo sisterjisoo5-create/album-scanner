@@ -2,17 +2,18 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>앨범 스캐너 · 40년 사진 앨범 정리</title>
+<title>알부스 · 실물 앨범 스캐너</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="낡은 사진 앨범 페이지를 찍으면 사진을 낱장으로 분리해 앨범별 ZIP으로 저장합니다. 폰에 이미 있는 사진은 자르기 없이 중복만 걸러 ZIP으로 묶습니다. 사진은 서버로 전송되지 않고 이 기기 안에서만 처리됩니다.">
-<meta name="theme-color" content="#faf6ef">
+<meta name="description" content="알부스는 실물 사진 앨범을 낱장으로 분리하고 반사광을 완화해 고화질 ZIP으로 저장합니다. 사진은 서버로 전송되지 않고 기기 안에서만 처리됩니다.">
+<meta name="theme-color" content="#141416">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="앨범 스캐너">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="알부스">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -20,68 +21,83 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">📷</span>
-      <div>
-        <h1>앨범 스캐너</h1>
-        <p class="brand-sub">40년 사진 앨범을 낱장으로</p>
-      </div>
+      <h1>알부스</h1>
+      <p class="privacy-pill" title="사진은 업로드되지 않습니다"><svg class="ico ico-lock" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>기기 내 처리</span></p>
     </div>
-    <p class="privacy-pill" title="사진은 업로드되지 않습니다">🔒 서버 전송 없음</p>
+    <div class="top-actions">
+      <button id="btnFlash" class="top-icon" type="button" aria-label="반사광 제거 켜기 끄기" aria-pressed="true" title="반사광 제거"><svg class="ico" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#F5F5F7" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2 5 13.5h5.5L9 22l8.5-11.5H12L13.5 2z"/><path d="m4 4 16 16"/></svg></button>
+      <button id="btnSettings" class="top-icon" type="button" aria-label="설정 열기" title="설정"><svg class="ico" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#F5F5F7" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    </div>
   </div>
   <nav class="steps" aria-label="진행 단계">
-    <button class="step" data-goto="1"><b>1</b><span>사진 올리기</span></button>
+    <button class="step" data-goto="1"><b>1</b><span>스캔</span></button>
     <span class="step-line" aria-hidden="true"></span>
     <button class="step" data-goto="2"><b>2</b><span id="step2Label">분리·중복 확인</span></button>
     <span class="step-line" aria-hidden="true"></span>
-    <button class="step" data-goto="3"><b>3</b><span>ZIP 저장</span></button>
+    <button class="step" data-goto="3"><b>3</b><span>USB 저장</span></button>
   </nav>
 </header>
 
 <main class="wrap">
 
-  <!-- ① 사진 올리기 -->
+  <!-- ① 스캔 -->
   <section id="screen-1" class="screen is-active" aria-labelledby="h1">
+    <h2 id="h1" class="sr-only">알부스 스캔</h2>
     <div class="mode-switch" role="tablist" aria-label="정리 모드">
-      <button class="mode-btn is-on" data-mode="album" role="tab" aria-selected="true" aria-controls="screen-1">
-        <span class="mode-ico" aria-hidden="true">📷</span>
-        <span class="mode-txt"><b>실물 앨범 스캔</b><small>앨범 페이지 → 낱장</small></span>
+      <button class="mode-btn is-on" data-mode="album" role="tab" aria-selected="true">
+        <span class="mode-txt"><b>실물 앨범 스캔</b><small>낱장 자동 분할</small></span>
       </button>
-      <button class="mode-btn" data-mode="phone" role="tab" aria-selected="false" aria-controls="screen-1">
-        <span class="mode-ico" aria-hidden="true">📱</span>
-        <span class="mode-txt"><b>폰 사진 정리</b><small>폰 사진 → 중복 정리</small></span>
+      <button class="mode-btn" data-mode="phone" role="tab" aria-selected="false">
+        <span class="mode-txt"><b>폰 사진 중복 정리</b><small>자르기 없이 중복 감지</small></span>
       </button>
     </div>
 
     <p class="ios-hint" id="iosHint" hidden>
       아이폰은 사파리의 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>를 누르면 앱처럼 열려요.
     </p>
-    <div class="hero">
-      <h2 id="h1"><span id="heroTitle">앨범 한 장을 찍으면<br>사진을 <em>낱장으로</em> 나눠 드려요</span></h2>
-      <p class="hero-sub" id="heroSub">한 페이지에 붙은 사진 1~4장을 자동으로 찾아 반듯하게 자르고, 중복은 걸러 냅니다.</p>
-    </div>
 
-    <div class="card">
-      <label class="field">
-        <span class="field-label" id="albumLabel">앨범 이름</span>
-        <input id="albumName" type="text" inputmode="text" autocomplete="off" placeholder="앨범_01_1986" maxlength="40">
-        <span class="field-hint">저장 폴더 이름이 됩니다. 나중에 바꿔도 괜찮아요.</span>
-      </label>
-    </div>
+    <section class="preview-card" aria-label="반사광 제거 전후 비교">
+      <p class="preview-status" id="previewStatus">자동 앨범 영역 감지 · AI 반사 제거 활성화됨</p>
+      <div class="compare" id="homeCompare">
+        <div class="compare-empty" id="compareEmpty">
+          <span class="compare-empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg></span>
+          <b id="heroTitle">앨범 페이지를 찍어 주세요</b>
+          <span id="heroSub">사진을 자동으로 찾아 낱장으로 나눠 드려요</span>
+        </div>
+        <img id="compareBefore" class="compare-img" alt="반사광 제거 전 사진" hidden>
+        <div class="compare-clip" id="compareClip" hidden><img id="compareAfter" class="compare-img" alt="반사광 제거 후 사진"></div>
+        <span class="compare-tag left"><svg class="ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/><path d="m3 3 18 18"/></svg><span>반사광 제거 전</span></span>
+        <span class="compare-tag right"><span>반사광 제거 후</span></span>
+        <span class="corner tl" aria-hidden="true"></span><span class="corner tr" aria-hidden="true"></span>
+        <span class="corner bl" aria-hidden="true"></span><span class="corner br" aria-hidden="true"></span>
+        <div class="compare-handle" id="compareHandle" aria-hidden="true"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5-5 6.5 5 6.5"/><path d="m14.5 5.5 5 6.5-5 6.5"/></svg></span></div>
+        <input type="range" id="compareRange" class="compare-range" min="0" max="100" value="50" step="1" aria-label="반사광 제거 전후 비교 위치">
+      </div>
+    </section>
 
-    <div class="capture-card">
-      <button id="btnCamera" class="capture-btn primary">
-        <span class="capture-ico" aria-hidden="true">📸</span>
-        <span class="capture-txt"><b>카메라로 페이지 찍기</b><small>앨범을 펼쳐 한 장씩</small></span>
+    <div class="home-lookbar" id="homeLookBar" role="radiogroup" aria-label="필터 룩 6종"></div>
+
+    <div class="main-actions">
+      <button id="btnCamera" class="main-btn primary" type="button">
+        <svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/></svg><span id="scanMainLabel">앨범 스캔 시작</span>
       </button>
-      <button id="btnLibrary" class="capture-btn">
-        <span class="capture-ico" aria-hidden="true">🖼️</span>
-        <span class="capture-txt"><b id="libTitle">사진첩에서 고르기</b><small id="libSub">여러 장 한 번에</small></span>
+      <button id="btnUsb" class="main-btn outline" type="button">
+        <svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>USB 폴더 저장</span>
+      </button>
+      <button id="btnLibrary" class="library-btn" type="button">
+        <span id="libTitle">사진첩에서 여러 장 고르기</span><small id="libSub">· 여러 장 한 번에</small>
       </button>
     </div>
+    <p class="save-note">스캔된 사진은 고화질 이미지로 기기에만 자동 저장됩니다</p>
 
-    <details class="settings">
-      <summary>옵션 <span class="settings-state" id="settingsState"></span></summary>
+    <details class="settings" id="settingsPanel">
+      <summary>설정 · 앨범 이름 <span class="settings-state" id="settingsState"></span></summary>
       <div class="settings-body">
+        <label class="field">
+          <span class="field-label" id="albumLabel">앨범 이름</span>
+          <input id="albumName" type="text" inputmode="text" autocomplete="off" placeholder="앨범_01_1986" maxlength="40">
+          <span class="field-hint">저장 폴더 이름이 됩니다. 나중에 바꿔도 괜찮아요.</span>
+        </label>
         <label class="switch-row">
           <span><b>빛 반사(눈부심) 완화</b><small id="glareHint">비닐·실내등 때문에 하얗게 뜬 부분을 눌러 줍니다</small></span>
           <input type="checkbox" id="optGlare" checked>
@@ -106,6 +122,9 @@
             <option value="strict">적게 (배경 무늬가 많을 때)</option>
           </select>
         </div>
+<p class="quality-note" id="qualityNote">사진은 원본 해상도 그대로, JPEG 95% 고화질로 저장돼요.</p>
+    <p class="notice" id="noticeText">작업 중인 사진은 이 기기의 임시 저장소에만 보관돼 이어서 할 수 있어요. 서버로 업로드되지 않습니다.</p>
+        <p class="settings-links"><a href="privacy.html">개인정보처리방침</a><span>사진 서버 전송 0건</span></p>
       </div>
     </details>
 
@@ -118,10 +137,6 @@
       <div id="pageList" class="page-list"></div>
     </section>
 
-    <p class="quality-note" id="qualityNote">📐 사진은 원본 해상도 그대로, JPEG 95% 고화질로 저장돼요.</p>
-    <p class="notice" id="noticeText">
-      사진은 브라우저 안에서만 처리되고 어디에도 업로드되지 않아요. 탭을 닫으면 작업 중인 목록이 사라지니, 한 앨범씩 ZIP으로 저장해 주세요.
-    </p>
   </section>
 
   <!-- ② 분리·중복 확인 -->
@@ -158,7 +173,7 @@
         <div class="lc-clip" id="lookClip"><img id="lookAfter" class="lc-img" alt="룩 적용 후 사진"></div>
         <span class="lc-tag lc-left">적용 전</span>
         <span class="lc-tag lc-right" id="lookAfterTag">적용 후</span>
-        <div class="lc-handle" id="lookHandle" aria-hidden="true"><i></i></div>
+        <div class="lc-handle" id="lookHandle" aria-hidden="true"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5-5 6.5 5 6.5"/><path d="m14.5 5.5 5 6.5-5 6.5"/></svg></span></div>
       </div>
       <input type="range" id="lookRange" class="look-range" min="0" max="100" value="55" step="1" aria-label="룩 적용 전후 비교">
 
@@ -186,17 +201,17 @@
     <button id="shareZip" class="big-btn ghost" hidden>공유하기 (에어드롭·파일 앱)</button>
     <p class="save-hint" id="saveHint">내려받은 파일은 아이폰 '파일' 앱이나 PC 다운로드 폴더에 저장됩니다. USB에 옮길 때는 폴더째 복사하세요.</p>
 
-    <button id="nextAlbum" class="next-album" hidden>이 앨범 마치고 다음 앨범 준비 →</button>
+    <button id="nextAlbum" class="next-album" hidden>이 앨범 마치고 다음 앨범 준비</button>
   </section>
 
 </main>
 
 <!-- 하단 고정 동작 바 -->
-<div class="dock" id="dock1">
+<div class="dock" id="dock1" hidden>
   <button id="toReview" class="dock-btn" disabled>분리 결과 확인</button>
 </div>
 <div class="dock" id="dock2" hidden>
-  <button id="backToStart" class="dock-btn ghost">← 사진 더 올리기</button>
+  <button id="backToStart" class="dock-btn ghost">사진 더 올리기</button>
   <button id="toSave" class="dock-btn">ZIP으로 저장</button>
 </div>
 
@@ -215,12 +230,35 @@
   <div class="lightbox-inner">
     <div class="lightbox-top">
       <span id="lightboxTitle">사진</span>
-      <button id="lightboxClose" class="icon-btn" aria-label="닫기">✕</button>
+      <button id="lightboxClose" class="icon-btn" aria-label="닫기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="lightbox-stage"><img id="lightboxImg" alt=""></div>
     <div class="lightbox-bottom">
       <button id="toggleBefore" class="chip-btn">보정 전 보기</button>
+      <button id="rotatePhoto" class="chip-btn">90° 회전</button>
       <span id="lightboxDup" class="dup-note"></span>
+    </div>
+  </div>
+</div>
+
+
+<!-- 수동 모서리 보정 -->
+<div class="crop-editor" id="cropEditor" role="dialog" aria-modal="true" aria-label="사진 모서리 보정" hidden>
+  <div class="crop-inner">
+    <div class="crop-top"><b>모서리 보정</b><span>네 점을 사진 모서리로 끌어 주세요</span>
+      <button id="cropClose" class="icon-btn" aria-label="닫기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="crop-stage" id="cropStage">
+      <img id="cropImg" alt="앨범 페이지">
+      <svg id="cropSvg" aria-hidden="true"><polygon id="cropPoly"></polygon></svg>
+      <button class="crop-handle" data-corner="0" aria-label="왼쪽 위 모서리"></button>
+      <button class="crop-handle" data-corner="1" aria-label="오른쪽 위 모서리"></button>
+      <button class="crop-handle" data-corner="2" aria-label="오른쪽 아래 모서리"></button>
+      <button class="crop-handle" data-corner="3" aria-label="왼쪽 아래 모서리"></button>
+    </div>
+    <div class="crop-actions">
+      <button id="cropRotate" class="chip-btn" type="button">90° 회전</button>
+      <button id="cropReset" class="chip-btn" type="button">자동 감지로 되돌리기</button>
+      <button id="cropApply" class="dock-btn" type="button">이 모서리로 자르기</button>
     </div>
   </div>
 </div>
