@@ -1,4 +1,4 @@
-/* 아르카(ARCA) — 3채널 홈 + 다크룸 프로 */
+/* 아로카(Aroka) — 3채널 홈 + 다크룸 프로 */
 :root{--bg:#141416;--card:#1E1E22;--card2:#232329;--line:#2C2C32;--gold:#E5B35A;--gold-dark:#1b160c;--text:#F5F5F7;--muted:#A1A1AA;--danger:#ff8a7a;--radius:18px;--safe-b:env(safe-area-inset-bottom,0px);--dock-h:84px}
 *{box-sizing:border-box}[hidden]{display:none!important}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",system-ui,sans-serif;font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;padding-bottom:calc(var(--dock-h) + var(--safe-b) + 12px)}
@@ -215,7 +215,7 @@ body:has(#iosHint:not([hidden])) .compare{height:clamp(236px,34dvh,300px)}
 .compare-glare{position:absolute;top:42px;left:18px;width:50%;height:calc(100% - 60px);z-index:2;pointer-events:none;border-radius:14px 0 0 14px;background:linear-gradient(112deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.16) 28%,transparent 52%),linear-gradient(160deg,transparent 55%,rgba(255,255,255,.20) 78%,transparent 92%);mix-blend-mode:screen}
 .compare-clip{z-index:3}
 
-/* ── 아르카 3채널 홈 (화이트 미니멀) · 감성필름 색감 ── */
+/* ── 아로카 3채널 홈 (화이트 미니멀) · 감성필름 색감 ── */
 :root{--coral:#FF5429}
 .channel-home-screen{display:none}
 body.channel-home{background:#FFFFFF;color:#191919;padding-bottom:0}

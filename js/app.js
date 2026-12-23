@@ -1,5 +1,5 @@
 /**
- * 아르카(ARCA) — 앱 로직
+ * 아로카(Aroka) — 앱 로직
  * ① 사진 올리기 → ② 분리·중복 확인 → ③ 앨범별 ZIP 저장
  */
 import { analyzePage } from './detect.js';
@@ -941,7 +941,7 @@ async function downloadZip() {
 async function shareZip() {
   if (!lastZip) return;
   try {
-    const data = { files: [lastZip], title: safeName(state.album), text: '아르카로 정리한 사진' };
+    const data = { files: [lastZip], title: safeName(state.album), text: '아로카로 정리한 사진' };
     if (navigator.canShare && navigator.canShare({ files: [lastZip] })) await navigator.share(data);
   } catch (e) { /* 사용자가 취소 */ }
 }
@@ -1410,7 +1410,7 @@ async function restoreSession() {
 
 
 
-/* ── 아르카 3채널 홈 · 감성필름 색감 ────────── */
+/* ── 아로카 3채널 홈 · 감성필름 색감 ────────── */
 function showChannelHome() {
   document.body.classList.add('channel-home');
   document.body.classList.remove('film-open');
