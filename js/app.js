@@ -5,6 +5,7 @@
 import { analyzePage } from './detect.js';
 import { enhanceCanvas, reduceGlare, applyLook, LOOKS, lookName } from './enhance.js';
 import { hashCanvas, hashDistance, sigCorrelation } from './hash.js';
+import { readPhotoMeta, fileHash, fmtBytes } from './organize.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -232,7 +233,11 @@ function recomputeDuplicates() {
         const score = Math.min(1, Math.max(byP, byD));
         if (!best || score > best.score) best = { score, label: photoLabel(q, isHistory) };
       };
-      for (const q of pool) consider(q, false);
+      for (const q of pool) {
+        if (p.fileHash && q.fileHash && p.fileHash === q.fileHash) {
+          best = { score: 1, label: photoLabel(q, false) };
+        } else consider(q, false);
+      }
       if (state.settings.history) {
         for (const h of state.history) consider(h, true);
       }
@@ -292,7 +297,7 @@ async function makePhoto(cropCanvas, page, idx, opts = {}) {
     sig: hash.sig,
     bytes: blob.size,
     quality: passthrough ? 'original' : 'jpeg95',
-    sourceName: opts.sourceName || '',
+    sourceName: opts.sourceName || '', folder: opts.folder || '날짜 미상', takenAt: opts.takenAt || null, gps: opts.gps || null, fileHash: opts.fileHash || '', sourceBytes: opts.sourceBytes || blob.size,
     sel: true,
     userTouched: false,
     autoExcluded: false,
@@ -364,7 +369,10 @@ async function processPhoneFile(file) {
     page.thumbBlob = await canvasToBlob(makeThumb(canvas, 560), 'image/jpeg', 0.84);
     page.thumbUrl = URL.createObjectURL(page.thumbBlob);
     page.srcW = canvas.width; page.srcH = canvas.height; page.quads = [];
+    const [meta, hash] = await Promise.all([readPhotoMeta(file), fileHash(file)]);
+    if (!meta.screenshot && /png$/i.test(file.name||'') && !meta.gps && canvas.height > canvas.width * 1.6) { meta.folder = '스크린샷·영수증'; }
     const photo = await makePhoto(canvas, page, 1, {
+      folder: meta.folder, takenAt: meta.takenAt ? meta.takenAt.toISOString() : null, gps: meta.gps, fileHash: hash, sourceBytes: file.size,
       maxSide: MAX_PHONE_SIDE,
       passthrough: keepBytes ? file : null,
       sourceName: file.name || '',
@@ -409,6 +417,7 @@ async function handleFiles(fileList) {
   }
 
   recomputeDuplicates();
+  organizeAnimated=false;
   state.busy = false;
   scheduleSaveSession();
   hideProcessing();
@@ -520,7 +529,7 @@ function renderPages() {
 
 function cardHtml(p) {
   const on = p.sel;
-  return `<article class="photo-card ${on ? 'is-on' : 'is-off'} ${p.dup ? 'is-dup' : ''}" data-photo="${p.id}">
+  return `<article class="photo-card ${on ? 'is-on' : 'is-off'} ${p.dup ? 'is-dup dup-scatter' : ''}" style="--tilt:${(parseInt(p.id.slice(2),36)%7)-3}deg" data-photo="${p.id}">
     <div class="thumb-wrap">
       <img src="${p.thumbUrl}" alt="${photoAlt(p)}" loading="lazy">
       <span class="check" aria-hidden="true">✓</span>
@@ -536,7 +545,63 @@ function cardHtml(p) {
   </article>`;
 }
 
+
+let gaugeAnim=0, organizeAnimated=false;
+function folderGroups(){
+  const map=new Map();
+  for(const p of state.photos){const k=p.folder||'날짜 미상';if(!map.has(k))map.set(k,[]);map.get(k).push(p);}
+  return [...map.entries()].sort((a,b)=>a[0].localeCompare(b[0],'ko'));
+}
+function animateGauge(before,after){
+  cancelAnimationFrame(gaugeAnim);
+  const t0=performance.now(),dur=900;
+  const step=(t)=>{const k=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-k,3);
+    const cur=before+(after-before)*e;
+    $('#gaugeAfter').textContent=fmtBytes(cur);
+    $('#gaugeSaved').textContent=`용량 ${fmtBytes(Math.max(0,before-cur))} 확보!`;
+    const blocks=$$('#blockGauge i');const on=Math.round(blocks.length*(before?cur/before:0));
+    blocks.forEach((b,i)=>b.classList.toggle('off',i>=on));
+    if(k<1)gaugeAnim=requestAnimationFrame(step);};
+  gaugeAnim=requestAnimationFrame(step);
+}
+function flyToFolders(){
+  if(organizeAnimated||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  organizeAnimated=true;
+  const cards=$$('#reviewList .photo-card').slice(0,24);
+  cards.forEach((card,i)=>{
+    const p=findPhoto(card.dataset.photo);if(!p)return;
+    const target=document.querySelector(`[data-folder="${CSS.escape(p.folder||'날짜 미상')}"]`);
+    const img=card.querySelector('img');if(!target||!img)return;
+    const a=img.getBoundingClientRect(),b=target.getBoundingClientRect();
+    const ghost=img.cloneNode();ghost.className='fly-thumb';
+    Object.assign(ghost.style,{left:a.left+'px',top:a.top+'px',width:a.width+'px',height:a.height+'px'});
+    document.body.appendChild(ghost);
+    requestAnimationFrame(()=>{ghost.style.transform=`translate(${b.left+b.width/2-(a.left+a.width/2)}px,${b.top+b.height/2-(a.top+a.height/2)}px) scale(.12) rotate(${(i%5-2)*5}deg)`;ghost.style.opacity='0';});
+    setTimeout(()=>ghost.remove(),850+i*35);
+    ghost.style.transitionDelay=(i*35)+'ms';
+  });
+}
+function renderOrganize(){
+  const panel=$('#organizePanel');if(!panel)return;
+  const phone=isPhoneMode()&&state.photos.length>0;
+  panel.hidden=!phone;if(!phone)return;
+  const total=state.photos.reduce((s,p)=>s+(p.sourceBytes||p.bytes||0),0);
+  const kept=state.photos.filter(p=>p.sel).reduce((s,p)=>s+(p.sourceBytes||p.bytes||0),0);
+  const dup=state.photos.filter(p=>p.dup).length;
+  $('#dupBadge').textContent=`중복 사진 ${dup}장`;
+  $('#gaugeBefore').textContent=fmtBytes(total);
+  if(!$('#blockGauge').children.length)$('#blockGauge').innerHTML='<i></i>'.repeat(40);
+  animateGauge(total,kept);
+  $('#folderGrid').innerHTML=folderGroups().map(([name,items])=>{
+    const bytes=items.filter(p=>p.sel).reduce((s,p)=>s+(p.sourceBytes||p.bytes||0),0);
+    const thumbs=items.slice(0,4).map(p=>`<img src="${p.thumbUrl}" alt="">`).join('');
+    return `<article class="folder-card" data-folder="${esc(name)}"><div class="folder-thumbs">${thumbs}</div><b>${esc(name)}</b><small>${items.length}장 · ${fmtBytes(bytes)}</small></article>`;
+  }).join('');
+  $('#cleanDup').disabled=!dup;
+  $('#cleanDup').textContent=dup?`중복 ${dup}장 한 번에 정리`:'중복 사진 없음';
+}
 function renderReview() {
+  if(!isPhoneMode()) renderOrganize();
   const total = state.photos.length;
   const sel = state.photos.filter((p) => p.sel).length;
   const dup = state.photos.filter((p) => p.dup).length;
@@ -546,13 +611,13 @@ function renderReview() {
 
   if (isPhoneMode()) {
     $('#reviewList').innerHTML = state.photos.length
-      ? `<section class="page-block">
-          <div class="page-block-head">
-            <p class="pb-title">올린 사진 <span>${state.photos.length}장</span></p>
-          </div>
-          <div class="photo-grid">${state.photos.map(cardHtml).join('')}</div>
-        </section>`
+      ? folderGroups().map(([name,items])=>`<section class="page-block">
+          <div class="page-block-head"><p class="pb-title">${esc(name)} <span>${items.length}장</span></p></div>
+          <div class="photo-grid">${items.map(cardHtml).join('')}</div>
+        </section>`).join('')
       : '<p class="empty">아직 사진이 없어요. 1단계에서 폰 사진을 골라 주세요.</p>';
+    renderOrganize();
+    if(state.screen===2) requestAnimationFrame(flyToFolders);
     return;
   }
 
@@ -730,9 +795,16 @@ function renderSave() {
   }
 
   const lines = [`${name}/`];
-  const max = 8;
-  sel.slice(0, max).forEach((p, i) => lines.push(`  ${String(i + 1).padStart(3, '0')}.jpg`));
-  if (sel.length > max) lines.push(`  … 외 ${sel.length - max}장`);
+  if (isPhoneMode()) {
+    folderGroups().forEach(([fname, items]) => {
+      const kept = items.filter((p) => p.sel);
+      if (kept.length) lines.push(`  ${fname}/ (${kept.length}장)`);
+    });
+  } else {
+    const max = 8;
+    sel.slice(0, max).forEach((p, i) => lines.push(`  ${String(i + 1).padStart(3, '0')}.jpg`));
+    if (sel.length > max) lines.push(`  … 외 ${sel.length - max}장`);
+  }
   lines.push(`${name}_목록.csv`);
   $('#treeView').textContent = lines.join('\n');
   $('#sumLook').textContent = lookName(state.settings.look);
@@ -886,10 +958,11 @@ async function buildZip() {
       base.width = 0; base.height = 0;
       graded.width = 0; graded.height = 0;
     }
-    folder.file(fn, blob);
+    const zipPath = phone ? `${safeName(p.folder || '날짜 미상')}/${fn}` : fn;
+    folder.file(zipPath, blob);
     rows.push([
       i + 1,
-      fn,
+      csvCell(phone ? `${p.folder || '날짜 미상'}/${fn}` : fn),
       csvCell(phone ? `${p.pageNo}번` : `${p.pageNo}페이지`),
       `${p.w}x${p.h}`,
       p.dup ? `의심 ${Math.round(p.dup.score * 100)}%` : '',
@@ -1034,6 +1107,7 @@ function applyMode() {
   $('#scanMainLabel').textContent = phone ? '폰 사진 고르기' : '앨범 스캔 시작';
   $('#libTitle').textContent = phone ? '사진첩에서 여러 장 고르기' : '사진첩에서 여러 장 고르기';
   $('#libSub').textContent = phone ? '· 자르기 없음' : '· 여러 장 한 번에';
+  $('#btnFolder').hidden = !phone;
   $('#btnFlash').setAttribute('aria-pressed', String(!!state.settings.glare));
   $('#albumLabel').textContent = phone ? '저장 폴더 이름' : '앨범 이름';
   $('#qualityNote').textContent = phone
@@ -1360,7 +1434,7 @@ async function saveSession() {
         id: x.id, mode: x.mode, albumName: x.albumName, pageNo: x.pageNo, idx: x.idx,
         w: x.w, h: x.h, blob: x.blob, blobOrig: x.blobOrig, thumbBlob: x.thumbBlob,
         phash: x.phash, dhash: x.dhash, sig: x.sig, bytes: x.bytes, quality: x.quality,
-        sourceName: x.sourceName, sel: x.sel, userTouched: x.userTouched,
+        sourceName: x.sourceName, folder: x.folder, takenAt: x.takenAt, gps: x.gps, fileHash: x.fileHash, sourceBytes: x.sourceBytes, sel: x.sel, userTouched: x.userTouched,
         autoExcluded: x.autoExcluded, pageId: x.pageId, quad: x.quad, rotation: x.rotation || 0,
       })),
     };
@@ -1522,8 +1596,13 @@ function bind() {
     if (b) setLook(b.dataset.homeLook);
   });
   $('#btnLibrary').addEventListener('click', () => $('#fileLibrary').click());
+  $('#btnFolder').addEventListener('click', () => $('#fileFolder').click());
+  $('#cleanDup').addEventListener('click', () => {
+    state.photos.forEach((p) => { if (p.dup) { p.sel = false; p.userTouched = true; } });
+    renderReview(); scheduleSaveSession(); toast('중복 사진을 한 번에 정리했어요');
+  });
 
-  ['#fileCamera', '#fileLibrary'].forEach((sel) => {
+  ['#fileCamera', '#fileLibrary', '#fileFolder'].forEach((sel) => {
     $(sel).addEventListener('change', (e) => {
       const files = e.target.files;
       const copy = files ? Array.from(files) : [];
@@ -1642,6 +1721,7 @@ function bind() {
     const sel = state.photos.filter((x) => x.sel).length;
     const dup = state.photos.filter((x) => x.dup).length;
     $('#reviewSummary').textContent = `사진 ${state.photos.length}장 중 ${sel}장 담음 · 중복 의심 ${dup}장`;
+    renderOrganize();
     scheduleSaveSession();
   });
 

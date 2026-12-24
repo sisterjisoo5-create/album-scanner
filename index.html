@@ -155,6 +155,7 @@
       <button id="btnLibrary" class="library-btn" type="button">
         <span id="libTitle">사진첩에서 여러 장 고르기</span><small id="libSub">· 여러 장 한 번에</small>
       </button>
+      <button id="btnFolder" class="library-btn" type="button" hidden><span>폴더째 골라 자동 분류</span><small>· EXIF 날짜·GPS로 폴더 정리</small></button>
     </div>
     <p class="save-note">스캔된 사진은 고화질 이미지로 기기에만 자동 저장됩니다</p>
 
@@ -213,6 +214,13 @@
       <h2 id="h2">분리 결과 확인</h2>
       <p id="reviewSummary" class="screen-sub"></p>
     </div>
+    <section id="organizePanel" class="organize-panel" hidden aria-label="사진첩 자동 정리">
+      <div class="gauge-head"><div><b id="gaugeTitle">용량 게이지</b><small>사진은 서버로 전송되지 않고 이 기기에서만 분석돼요</small></div><span id="dupBadge" class="dup-badge">중복 사진 0장</span></div>
+      <div class="gauge-nums"><span id="gaugeBefore">0MB</span><span class="gauge-arrow">→</span><strong id="gaugeAfter">0MB</strong><em id="gaugeSaved">용량 0MB 확보!</em></div>
+      <div id="blockGauge" class="block-gauge" aria-hidden="true"></div>
+      <div id="folderGrid" class="folder-grid"></div>
+      <button id="cleanDup" class="clean-dup" type="button">중복 한 번에 정리</button>
+    </section>
     <div class="toolbar">
       <button id="selectAll" class="chip-btn">모두 선택</button>
       <button id="selectNone" class="chip-btn">모두 해제</button>
@@ -335,6 +343,7 @@
 
 <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileLibrary" accept="image/*" multiple hidden>
+<input type="file" id="fileFolder" accept="image/*" multiple webkitdirectory hidden>
 
 <script src="vendor/jszip.min.js"></script>
 <script src="js/sample-photo.js"></script>

@@ -271,3 +271,21 @@ body.film-open .topbar,body.film-open .wrap,body.film-open .dock{display:none!im
 .compare-handle span{border:3px solid #141416}
 .compare-tag{background:rgba(12,12,14,.88);border-color:rgba(255,255,255,.28)}
 .compare-tag.right{color:var(--gold);border-color:rgba(229,179,90,.55)}
+
+/* 사진첩 정리 — 코랄 블록 게이지·폴더 카드·연출 */
+.organize-panel{background:var(--card);border:1px solid rgba(255,84,41,.45);border-radius:20px;padding:16px;margin-bottom:14px}
+.gauge-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.gauge-head b{font-size:20px}.gauge-head small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.dup-badge{background:#FF5429;color:#fff;font-weight:850;border-radius:999px;padding:7px 12px;white-space:nowrap;font-size:14px}
+.gauge-nums{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;margin:14px 0 10px;font-size:22px;font-weight:800}.gauge-nums strong{color:#FF5429;font-size:30px}.gauge-nums em{font-style:normal;color:#FF8A66;font-size:17px}.gauge-arrow{color:var(--muted)}
+.block-gauge{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;margin-bottom:16px}.block-gauge i{height:18px;border-radius:4px;background:#FF5429;transition:opacity .45s,transform .45s,background .45s}.block-gauge i.off{opacity:.14;transform:scaleY(.55);background:#555}
+.folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:11px}
+.folder-card{background:#141416;border:1px solid var(--line);border-radius:16px;padding:10px;animation:folderPop .5s both}.folder-card b{display:block;margin-top:9px;font-size:17px}.folder-card small{color:var(--muted)}
+.folder-thumbs{display:grid;grid-template-columns:1fr 1fr;gap:3px;border-radius:11px;overflow:hidden;background:#232329;aspect-ratio:4/3}.folder-thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+@keyframes folderPop{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+.clean-dup{width:100%;min-height:56px;margin-top:14px;border:0;border-radius:15px;background:#FF5429;color:#fff;font-size:18px;font-weight:850;cursor:pointer}.clean-dup:disabled{opacity:.4;cursor:default}
+.photo-card.is-dup{border-color:#FF3B30!important;box-shadow:0 0 0 2px rgba(255,59,48,.35)}
+.photo-card.dup-scatter{transform:rotate(var(--tilt,2deg)) translateY(3px)}
+.badge-dup{background:#FF3B30!important;color:#fff!important}
+.fly-thumb{position:fixed;z-index:80;object-fit:cover;border-radius:14px;pointer-events:none;transition:transform .8s cubic-bezier(.2,.8,.25,1),opacity .8s;box-shadow:0 18px 40px rgba(0,0,0,.5)}
+@media(max-width:480px){.folder-grid{grid-template-columns:1fr 1fr}.block-gauge{grid-template-columns:repeat(10,1fr)}}
+@media(prefers-reduced-motion:reduce){.folder-card{animation:none}.photo-card.dup-scatter{transform:none}}
